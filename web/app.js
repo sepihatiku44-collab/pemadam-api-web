@@ -193,16 +193,18 @@ async function syncInspectionOptions() {
 }
 function resetList(date) {
   const rows=data.inspections.filter(i=>i.inspection_date===date && !i.reset_at);
-  if(!rows.length) return '<p>Tiada pemeriksaan untuk tarikh ini.</p>';
+  const pending=data.inspections.filter(i=>i.inspection_date===date && i.reset_at && i.photo_path);
+  const retry=pending.map(i=>'<div class="reset-item">'+esc(assetName(i.extinguisher_id))+btn('purgePhoto',i.id,'Padam foto kekal','danger')+'</div>').join('');
+  if(!rows.length) return '<p>Tiada pemeriksaan aktif untuk tarikh ini.</p>'+retry;
   return '<div class="reset-actions row">'+btn('resetSelected','','Reset dipilih','')+btn('resetAll','','Reset semua pada tarikh ini','danger')+'</div>'+
     '<div class="reset-items">'+rows.map(i=>'<div class="reset-item"><label><input type="checkbox" class="check reset-check" value="'+i.id+'"> '+
-      esc(assetName(i.extinguisher_id))+' · '+esc(userName(i.user_id))+'</label>'+btn('resetOne',i.id,'Reset','secondary')+'</div>').join('')+'</div>';
+      esc(assetName(i.extinguisher_id))+' · '+esc(userName(i.user_id))+'</label>'+btn('resetOne',i.id,'Reset','secondary')+'</div>').join('')+'</div>'+retry;
 }
 async function resetInspections(ids) {
   if(!isAdmin()) throw new Error('Akses admin diperlukan.');
   const rows=data.inspections.filter(i=>ids.includes(i.id) && !i.reset_at);
   if(!rows.length) throw new Error('Pilih pemeriksaan dahulu.');
-  if(!confirm('Reset '+rows.length+' pemeriksaan? Lokasi boleh diperiksa semula dan rekod asal disimpan untuk audit.')) return;
+  if(!confirm('Reset '+rows.length+' pemeriksaan dan padam foto berkaitan secara kekal? Foto tidak boleh dipulihkan. Rekod pemeriksaan kekal untuk audit.')) return;
   for(let offset=0;offset<rows.length;offset+=100) {
   const batch=rows.slice(offset,offset+100);
   await change(async tx=>{
@@ -211,7 +213,44 @@ async function resetInspections(ids) {
     for(const i of batch) tx.update(ref('inspections',i.id),{reset_at:now(),reset_by:profile.id});
     statuses.forEach((s,n)=>{if(s.exists() && batch.some(i=>i.id===s.data().inspection_id)) tx.delete(ref('daily_status',keys[n]));});
   },'RESET_PEMERIKSAAN');
+  for(const i of batch.filter(i=>i.photo_path)) {
+    try { await purgeResetPhoto(i.id); }
+    catch(e) { error(e); message('Reset selesai. Ada foto gagal dipadam; cuba semula di Sejarah.'); }
   }
+  await load(); render();
+  }
+}
+async function purgeResetPhoto(id) {
+  if(!isAdmin()) throw new Error('Akses admin diperlukan.');
+  const i=data.inspections.find(x=>x.id===Number(id));
+  if(!i?.reset_at || !i.photo_path) throw new Error('Foto reset tidak dijumpai.');
+  const path=i.photo_path, batch=writeBatch(db);
+  const shared=data.inspections.some(x=>x.id!==i.id && !x.reset_at && x.photo_path===path);
+  if(!shared) {
+    if(path.startsWith('webphoto:')) {
+      const [,uid,key]=path.split(':');
+      if(!/^[a-zA-Z0-9_-]+$/.test(uid||'') || !/^[a-f0-9-]{36}$/.test(key||'')) throw new Error('Format foto tidak sah.');
+      const partRef=p=>doc(db,'pemadam_web_photos',uid,'parts',p);
+      const meta=await getDoc(partRef(key));
+      const count=meta.exists()?Number(meta.data().parts):0;
+      if(!Number.isInteger(count) || count<0 || count>20) throw new Error('Metadata foto tidak sah.');
+      for(let n=0;n<count;n++) batch.delete(partRef(key+'_'+n));
+      batch.delete(partRef(key));
+    } else if(/^auth\/photo\.php\?id=[a-f0-9]{32}$/.test(path)) {
+      const key=path.split('=')[1], meta=await getDoc(ref('photos',key));
+      const count=meta.exists()?Number(meta.data().parts):0;
+      if(!Number.isInteger(count) || count<0 || count>12) throw new Error('Metadata foto tidak sah.');
+      for(let n=0;n<count;n++) batch.delete(ref('photos',key+'_'+n));
+      batch.delete(ref('photos',key));
+    } else if(path.startsWith('uploads/inspections/')) {
+      const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(path.split('/').pop()));
+      const key=[...new Uint8Array(hash)].map(b=>b.toString(16).padStart(2,'0')).join('');
+      batch.delete(ref('legacy_photos',key));
+    } else throw new Error('Format foto tidak dikenali.');
+  }
+  batch.update(ref('inspections',i.id),{photo_path:''});
+  await batch.commit();
+  thumbnailCache.delete(i.id);
 }
 function dueAlerts(assets) {
   const base=new Date(today()+'T12:00:00').getTime();
@@ -599,6 +638,9 @@ document.addEventListener('click',async e=>{
       form.scrollIntoView({behavior:'smooth',block:'start'});
     }
     else if(action==='resetOne') await resetInspections([Number(id)]);
+    else if(action==='purgePhoto' && confirm('Padam foto ini secara kekal? Foto tidak boleh dipulihkan.')) {
+      await purgeResetPhoto(Number(id)); await load(); render(); message('Foto dipadam secara kekal.');
+    }
     else if(action==='resetSelected') await resetInspections([...document.querySelectorAll('.reset-check:checked')].map(el=>Number(el.value)));
     else if(action==='resetAll') {
       const date=document.querySelector('#resetDate').value;
