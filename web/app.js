@@ -100,6 +100,7 @@ function render() {
     const done=active.filter(a=>checkedToday(a.id));
     const percent=active.length ? Math.round(done.length/active.length*100) : 0;
     view.innerHTML = '<section class="hero"><div class="eyebrow">PUSAT PENGURUSAN</div><h1>Ringkasan pemeriksaan</h1><p>Pantau status aset dan kemajuan semakan harian.</p><div class="hero-progress"><span>Semakan hari ini</span><strong>'+percent+'%</strong><div class="track"><i style="width:'+percent+'%"></i></div></div></section><div class="grid metrics">' + [['Jumlah aset aktif',active.length,'assets'],['Selesai hari ini',done.length,'inspect'],['Belum diperiksa',active.length-done.length,'history'],['Bermasalah hari ini',active.filter(a=>issueToday(a.id)).length,'audit']].map(([t,n,i])=>card('<div class="metric-icon">'+icon(i)+'</div><div class="muted">'+t+'</div><div class="metric">'+n+'</div>')).join('') + '</div>' + dueAlerts(active) + card('<h2>Senarai semakan hari ini</h2>'+checklist(active)) + card('<h2>Pemeriksaan terkini</h2>'+inspectionTable(data.inspections.filter(i=>!i.reset_at).slice(0,10)));
+    view.querySelector('.hero').insertAdjacentHTML('beforeend','<div class="hero-footer"><span>'+esc(new Date().toLocaleDateString('ms-MY',{weekday:'long',day:'numeric',month:'long',year:'numeric'}))+'</span>'+btn('page','inspect','Buka pemeriksaan →','hero-action')+'</div>');
   } else if (page === 'assets') {
     const form = isAdmin() ? card('<h2>Daftar aset</h2><form id="asset">' + field('Nombor siri','serial_number','text','','required') + field('Lokasi','location','text','','required') + select('Jenis','type',choices(['ABC Powder','CO2','Foam','Water'])) + field('Tarikh pengilangan','manufacturer_date','date',today(),'required') + field('Jangka hayat (tahun)','lifespan','number','10','min="1" max="100" required') + submit('Simpan aset') + '</form>') : '';
     const groups = new Map();
@@ -303,18 +304,14 @@ function checklistRows(assets) {
     (checklistFilter.status==='all' || (checklistFilter.status==='issue'?issueToday(a.id):
       checklistFilter.status==='done'?checkedToday(a.id) && !issueToday(a.id):!checkedToday(a.id))));
   const sorted=[...assets].sort((a,b)=>String(a.location).localeCompare(String(b.location),'ms',{numeric:true}));
-  const desktop=table(['Siri','Lokasi','Jenis','Status hari ini','Tindakan','Foto'],sorted.map(a=>[
-    esc(a.serial_number),esc(a.location),esc(a.type),
-    statusPill(a.id),
-    checkedToday(a.id)?'—':btn('startInspect',a.id,'Buat pemeriksaan',''), thumbnail(a)
-  ]));
-  if (!sorted.length) return desktop;
-  const mobile='<ol class="mobile-checklist">'+sorted.map(a=>'<li><div class="checklist-location">'+esc(a.location)+'</div>'+
-    '<div class="checklist-meta"><div><strong>Jenis:</strong> '+esc(a.type)+'</div>'+
-    '<div><strong>Status:</strong> '+statusPill(a.id)+'</div></div>'+
-    '<div class="checklist-action"><strong>Tindakan:</strong> '+
-    (checkedToday(a.id)?'<span class="muted">Tiada tindakan</span>':btn('startInspect',a.id,'Buat pemeriksaan',''))+'</div><div class="checklist-photo">'+thumbnail(a)+'</div></li>').join('')+'</ol>';
-  return '<div class="desktop-checklist">'+desktop+'</div>'+mobile;
+  if (!sorted.length) return '<p class="muted">Tiada lokasi sepadan dengan penapis.</p>';
+  return '<ol class="field-checklist">'+sorted.map((a,index)=>'<li class="field-card">'+
+    '<span class="field-number" aria-hidden="true">'+(index+1)+'</span>'+
+    '<div class="field-details"><div class="field-location">'+esc(a.location)+'</div>'+
+    '<div class="field-type">'+esc(a.type)+' · '+esc(a.serial_number)+'</div>'+
+    '<div class="field-status">'+statusPill(a.id)+'</div>'+
+    '<div class="field-action">'+(checkedToday(a.id)?'<span class="field-complete">✓ Semakan direkod</span>':btn('startInspect',a.id,'Buat pemeriksaan →',''))+'</div></div>'+
+    '<div class="field-photo">'+thumbnail(a)+'</div></li>').join('')+'</ol>';
 }
 function thumbnail(asset) {
   const inspection=data.inspections.find(i=>Number(i.extinguisher_id)===asset.id && i.inspection_date===today() && !i.reset_at && i.photo_path);
