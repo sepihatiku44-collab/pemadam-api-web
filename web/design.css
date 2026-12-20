@@ -192,3 +192,33 @@ header { background: #153247; border-bottom: 3px solid #22b6a5; }
   .inspection-submit .submit { width: 100%; }
 }
 
+@media print {
+  @page { size: A4 landscape; margin: 12mm; }
+  #print-report { padding: 0; font-family: Arial, sans-serif; }
+  #print-report h1 { font-size: 20pt; }
+  #print-report h2 { font-size: 14pt; }
+  #print-report .print-lifespan { margin: 16px 0 24px; }
+  #print-report .print-lifespan table {
+    display: table;
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    white-space: normal;
+  }
+  #print-report .print-lifespan thead { display: table-header-group; position: static; width: auto; height: auto; clip-path: none; }
+  #print-report .print-lifespan tbody { display: table-row-group; }
+  #print-report .print-lifespan tr { display: table-row; break-inside: avoid; }
+  #print-report .print-lifespan th,
+  #print-report .print-lifespan td {
+    display: table-cell;
+    border: 1px solid #555;
+    padding: 7px 9px;
+    text-align: left;
+    vertical-align: top;
+    font-size: 10pt;
+    overflow-wrap: anywhere;
+  }
+  #print-report .print-lifespan th { font-weight: bold; background: #eee; }
+  #print-report .print-lifespan td::before { content: none; }
+}
+
