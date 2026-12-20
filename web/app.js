@@ -16,7 +16,11 @@ const now = () => new Date().toISOString();
 const isAdmin = () => profile?.role === 'admin';
 const ref = (table, id) => doc(db, 'pemadam_' + table, String(id));
 const meta = () => ref('meta', 'state');
-const field = (label, name, type='text', value='', extra='') => '<label>' + esc(label) + '<input name="' + name + '" type="' + type + '" value="' + esc(value) + '" ' + extra + '></label>';
+const eye = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
+const field = (label, name, type='text', value='', extra='') => {
+  const input='<input name="'+name+'" type="'+type+'" value="'+esc(value)+'" '+extra+'>';
+  return '<label>'+esc(label)+(type==='password'?'<span class="password-field">'+input+'<button type="button" class="toggle-password" aria-label="Papar kata laluan" aria-pressed="false">'+eye+'</button></span>':input)+'</label>';
+};
 const select = (label, name, options) => '<label>' + esc(label) + '<select name="' + name + '">' + options.map(x => '<option value="' + esc(x[0]) + '">' + esc(x[1]) + '</option>').join('') + '</select></label>';
 const choices = arr => arr.map(x => [x,x]);
 const submit = text => '<button class="submit" type="submit">' + esc(text) + '</button>';
@@ -320,6 +324,15 @@ document.addEventListener('keydown',e=>{
   }
 });
 document.addEventListener('click',async e=>{
+  const toggle=e.target.closest('.toggle-password');
+  if(toggle) {
+    const input=toggle.parentElement.querySelector('input');
+    const visible=input.type==='password';
+    input.type=visible?'text':'password';
+    toggle.setAttribute('aria-pressed',String(visible));
+    toggle.setAttribute('aria-label',visible?'Sembunyikan kata laluan':'Papar kata laluan');
+    return;
+  }
   const b=e.target.closest('[data-action]'); if(!b) return;
   const {action,id}=b.dataset;
   try {
