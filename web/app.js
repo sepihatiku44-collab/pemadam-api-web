@@ -231,7 +231,7 @@ function inspectionIssue(i) {
     (i.label_status && i.label_status!=='clear');
 }
 function issueToday(id) {
-  return dailyIssues.has(Number(id)) || data.inspections.some(i=>Number(i.extinguisher_id)===Number(id) && i.inspection_date===today() && inspectionIssue(i));
+  return dailyIssues.has(Number(id));
 }
 function blockName(a) {
   const s=String(a.location);
