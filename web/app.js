@@ -21,7 +21,19 @@ const submit = text => '<button class="submit" type="submit">' + esc(text) + '</
 const card = html => '<section class="card">' + html + '</section>';
 const btn = (action, id, label, cls='secondary') => '<button class="' + cls + '" data-action="' + action + '" data-id="' + esc(id) + '">' + esc(label) + '</button>';
 function message(s) { notice.textContent = s; clearTimeout(noticeTimer); noticeTimer = setTimeout(() => notice.textContent = '', 4500); }
-function error(e) { console.error(e); message(e?.code === 'permission-denied' ? 'Akses ditolak oleh Firebase.' : (e?.message || 'Operasi gagal.')); }
+function error(e) {
+  console.error(e);
+  const messages = {
+    'auth/invalid-credential':'ID, emel atau kata laluan tidak sepadan.',
+    'auth/invalid-email':'Format ID atau emel tidak sah.',
+    'auth/user-disabled':'Akaun ini telah dinyahaktifkan.',
+    'auth/too-many-requests':'Terlalu banyak percubaan. Sila cuba semula kemudian.',
+    'auth/network-request-failed':'Sambungan ke Firebase gagal. Semak Internet.',
+    'auth/unauthorized-domain':'Domain laman ini belum dibenarkan dalam Firebase.',
+    'permission-denied':'Akses data Firebase ditolak.'
+  };
+  message(messages[e?.code] || e?.message || 'Operasi gagal.');
+}
 function table(headers, rows) {
   return '<div class="scroll"><table><thead><tr>' + headers.map(h => '<th>' + esc(h) + '</th>').join('') + '</tr></thead><tbody>' +
     (rows.length ? rows.map(r => '<tr>' + r.map(c => '<td>' + c + '</td>').join('') + '</tr>').join('') : '<tr><td colspan="' + headers.length + '">Tiada rekod.</td></tr>') + '</tbody></table></div>';
@@ -44,7 +56,7 @@ function assetName(id) { const a = data.extinguishers.find(x => x.id === Number(
 function userName(id) { return data.users.find(x => x.id === Number(id))?.full_name || (profile.id === Number(id) ? profile.username : '#' + id); }
 function loginView() {
   account.innerHTML = '';
-  root.innerHTML = '<section class="card login"><h1>Log masuk</h1><p class="muted">Gunakan ID pemeriksa atau emel pentadbir Firebase.</p><form id="login">' +
+  root.innerHTML = '<section class="card login"><h1>Log masuk</h1><p class="muted">Gunakan ID admin atau pemeriksa dan kata laluan.</p><form id="login">' +
     field('ID atau emel','username','text','','required autocomplete="username"') +
     field('Kata laluan','password','password','','required autocomplete="current-password"') + submit('Log masuk') + '</form></section>';
 }
