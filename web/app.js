@@ -103,7 +103,7 @@ function render() {
     const options = data.extinguishers.filter(a=>a.status==='Aktif').map(a=>[a.id,assetName(a.id)]);
     view.innerHTML = '<h1>Pemeriksaan</h1>' + card('<h2>Buat pemeriksaan</h2><p class="muted">Pilih lokasi, isi keadaan pemadam api dan tekan Simpan pemeriksaan.</p><form id="inspection">' + select('Lokasi / aset','extinguisher_id',options) + field('Tarikh','inspection_date','date',today(),'required') +
       select('Tekanan','pressure_status',[['green','Normal'],['red_low','Rendah'],['red_high','Tinggi']]) +
-      select('Keadaan fizikal','physical_condition',[['ok','Baik'],['damaged','Rosak']]) +
+        select('Keadaan fizikal','physical_condition',[['ok','Baik'],['damaged','Rosak'],['rust_bottom','Karat bahagian bawah']]) +
       select('Pin dan seal','pin_seal',[['ok','Baik'],['broken','Rosak']]) +
       select('Hos dan nozel','hose_nozzle',[['ok','Baik'],['damaged','Rosak']]) +
       select('Label','label_status',[['clear','Jelas'],['unclear','Tidak jelas']]) +
@@ -153,7 +153,8 @@ function checklist(assets) {
   ]));
 }
 function inspectionTable(rows) {
-  return table(['Tarikh','Aset','Pemeriksa','Tekanan','Keadaan','Foto'],rows.map(i=>[esc(i.inspection_date),esc(assetName(i.extinguisher_id)),esc(userName(i.user_id)),esc(i.pressure_status),esc(i.physical_condition),i.photo_path?btn('photo',i.id,'Lihat'):'—']));
+    const condition={ok:'Baik',damaged:'Rosak',rust_bottom:'Karat bahagian bawah'};
+    return table(['Tarikh','Aset','Pemeriksa','Tekanan','Keadaan','Foto'],rows.map(i=>[esc(i.inspection_date),esc(assetName(i.extinguisher_id)),esc(userName(i.user_id)),esc(i.pressure_status),esc(condition[i.physical_condition] || i.physical_condition),i.photo_path?btn('photo',i.id,'Lihat'):'—']));
 }
 function reportRows() {
   const month = document.querySelector('#month')?.value;
