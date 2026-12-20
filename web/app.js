@@ -29,6 +29,31 @@ const select = (label, name, options) => '<label>' + esc(label) + '<select name=
 const choiceField = (label,name,options) => '<fieldset class="choice-field"><legend>'+esc(label)+'</legend><div class="choice-options">'+
   options.map(([value,text],i)=>'<label><input type="radio" name="'+name+'" value="'+esc(value)+'" '+(i===0?'checked':'')+'><span>'+esc(text)+'</span></label>').join('')+'</div></fieldset>';
 const choices = arr => arr.map(x => [x,x]);
+const months = ['Januari','Februari','Mac','April','Mei','Jun','Julai','Ogos','September','Oktober','November','Disember'];
+function expiryPicker() {
+  const year=new Date().getFullYear();
+  const options=(values)=>'<option value="">Pilih</option>'+values.map(([v,t])=>'<option value="'+v+'">'+esc(t)+'</option>').join('');
+  const numbers=(start,end)=>Array.from({length:end-start+1},(_,i)=>[String(start+i).padStart(2,'0'),String(start+i)]);
+  return '<fieldset class="expiry-picker"><legend>Tarikh luput</legend><p class="muted">Pilih hari, bulan dan tahun pada label pemadam api.</p><div class="expiry-parts">'+
+    '<label>Hari<select name="expiry_day" required>'+options(numbers(1,31))+'</select></label>'+
+    '<label>Bulan<select name="expiry_month" required>'+options(months.map((m,i)=>[String(i+1).padStart(2,'0'),m]))+'</select></label>'+
+    '<label>Tahun<select name="expiry_year" required>'+options(Array.from({length:61},(_,i)=>[String(year-20+i),String(year-20+i)]))+'</select></label></div></fieldset>';
+}
+function updateExpiryDays(form) {
+  const day=form.elements.expiry_day, month=Number(form.elements.expiry_month.value), year=Number(form.elements.expiry_year.value);
+  const max=month && year ? new Date(year,month,0).getDate() : 31;
+  for(const option of day.options) option.disabled=Boolean(option.value && Number(option.value)>max);
+  if(Number(day.value)>max) day.value='';
+}
+function fillExpiry(form, value) {
+  const match=/^(\d{4})-(\d{2})-(\d{2})$/.exec(value || '');
+  const year=form.elements.expiry_year;
+  if(match && ![...year.options].some(o=>o.value===match[1])) year.add(new Option(match[1],match[1]));
+  year.value=match?.[1] || '';
+  form.elements.expiry_month.value=match?.[2] || '';
+  form.elements.expiry_day.value=match?.[3] || '';
+  updateExpiryDays(form);
+}
 const submit = text => '<button class="submit" type="submit">' + esc(text) + '</button>';
 const card = html => '<section class="card">' + html + '</section>';
 const btn = (action, id, label, cls='secondary') => '<button class="' + cls + '" data-action="' + action + '" data-id="' + esc(id) + '">' + esc(label) + '</button>';
@@ -114,7 +139,7 @@ function render() {
     view.innerHTML = '<h1>Aset</h1>' + [...groups].map(([group,items])=>card('<h2>'+esc(group)+'</h2>'+table(['Siri','Lokasi','Jenis','Luput','Status',''],items.map(a=>[esc(a.serial_number),esc(a.location),esc(a.type),esc(a.expiry_date || 'Belum diisi'),esc(a.status),isAdmin()?btn('editAsset',a.id,'Edit')+' '+btn('deleteAsset',a.id,'Padam','danger'):''])))).join('') + form;
   } else if (page === 'inspect') {
     view.innerHTML = '<h1>Pemeriksaan</h1>' + card('<div class="inspection-heading"><span class="inspection-kicker">BORANG SEMAKAN</span><h2>Buat pemeriksaan</h2><p class="muted">Lokasi yang selesai dikunci untuk tarikh yang sama.</p></div><form id="inspection">' +
-      '<section class="inspection-section"><h3><span>1</span> Maklumat lokasi</h3><div class="inspection-location">' + inspectionSelect(today()) + field('Tarikh','inspection_date','date',today(),'required') + '</div></section>' +
+      '<section class="inspection-section"><h3><span>1</span> Maklumat lokasi</h3><div class="inspection-location">' + inspectionSelect(today()) + field('Tarikh','inspection_date','date',today(),'required') + '</div>' + expiryPicker() + '</section>' +
       '<section class="inspection-section"><h3><span>2</span> Keadaan pemadam api</h3><div class="inspection-checks">' +
       choiceField('Tekanan','pressure_status',[['green','Normal'],['red_low','Rendah'],['red_high','Tinggi']]) +
       choiceField('Keadaan fizikal','physical_condition',[['ok','Baik'],['damaged','Rosak'],['rust_bottom','Karat bahagian bawah']]) +
@@ -468,13 +493,18 @@ async function handleForm(form) {
   } else if (form.id === 'inspection') {
     const asset = data.extinguishers.find(a=>a.id===Number(f.extinguisher_id));
     if (!asset || asset.status !== 'Aktif') throw new Error('Pilih aset aktif.');
+    const expiry=[f.expiry_year,f.expiry_month,f.expiry_day].join('-');
+    const parsed=new Date(expiry+'T12:00:00');
+    if(!f.expiry_year || !f.expiry_month || !f.expiry_day || Number.isNaN(parsed.getTime()) ||
+      parsed.getFullYear()!==Number(f.expiry_year) || parsed.getMonth()+1!==Number(f.expiry_month) || parsed.getDate()!==Number(f.expiry_day)) throw new Error('Tarikh luput tidak sah.');
     const statusRef=ref('daily_status',f.inspection_date+'_'+asset.id);
     if((await getDoc(statusRef)).exists()) throw new Error('Lokasi ini sudah selesai pada tarikh tersebut.');
     const photo = await uploadPhoto(f.camera?.size ? f.camera : f.photo);
     await change(async (tx,next)=>{
       if((await tx.get(statusRef)).exists()) throw new Error('Lokasi ini sudah selesai pada tarikh tersebut.');
       const id=next('inspections');
-        tx.set(ref('inspections',id),{id,extinguisher_id:asset.id,user_id:profile.id,inspection_date:f.inspection_date,pressure_status:f.pressure_status,physical_condition:f.physical_condition,pin_seal:f.pin_seal,hose_nozzle:f.hose_nozzle,label_status:f.label_status,remarks:f.remarks,photo_path:photo,photo_uploaded_at:photo?now():'',created_at:now()});
+        if(expiry!==asset.expiry_date) tx.update(ref('extinguishers',asset.id),{expiry_date:expiry});
+        tx.set(ref('inspections',id),{id,extinguisher_id:asset.id,user_id:profile.id,inspection_date:f.inspection_date,expiry_date:expiry,pressure_status:f.pressure_status,physical_condition:f.physical_condition,pin_seal:f.pin_seal,hose_nozzle:f.hose_nozzle,label_status:f.label_status,remarks:f.remarks,photo_path:photo,photo_uploaded_at:photo?now():'',created_at:now()});
         tx.set(statusRef,{date:f.inspection_date,asset_id:asset.id,inspection_id:id,issue:Boolean(inspectionIssue(f))});
     },'REKOD_PEMERIKSAAN');
   } else if (form.id === 'user') {
@@ -561,6 +591,11 @@ document.addEventListener('input',e=>{
 });
 document.addEventListener('change',e=>{
   if(e.target.name==='inspection_date') syncInspectionOptions().catch(error);
+  if(e.target.name==='extinguisher_id') {
+    const form=e.target.closest('#inspection');
+    if(form) fillExpiry(form,data.extinguishers.find(a=>a.id===Number(e.target.value))?.expiry_date);
+  }
+  if(['expiry_day','expiry_month','expiry_year'].includes(e.target.name)) updateExpiryDays(e.target.form);
   if(e.target.id==='resetDate') document.querySelector('#resetList').innerHTML=resetList(e.target.value);
   if(e.target.matches('.photo-picker input[type=file]')) {
     const picker=e.target.closest('.photo-picker'), file=e.target.files[0];
