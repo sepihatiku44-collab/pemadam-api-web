@@ -171,7 +171,7 @@ function render() {
       (isAdmin()?card('<h2>Reset pemeriksaan</h2><p class="muted">Buka semula lokasi untuk pemeriksaan. Rekod asal kekal dalam sejarah audit.</p>'+
         '<label>Tarikh<input type="date" id="resetDate" value="'+today()+'"></label><div id="resetList">'+resetList(today())+'</div>'):'');
   } else if (page === 'reports') {
-    view.innerHTML = '<h1>Laporan</h1>' + card('<h2>Laporan bulanan</h2><label>Bulan<input type="month" id="month" value="'+esc(today().slice(0,7))+'"></label><div id="reportRows"></div><label><input class="check" type="checkbox" id="includePhotos"> Sertakan foto dalam PDF</label><div class="row">'+btn('printReport','','Cetak / PDF','')+btn('excelReport','','Muat turun Excel')+btn('export','','CSV')+'</div>') +
+    view.innerHTML = '<h1>Laporan</h1>' + card('<h2>Laporan bulanan</h2><label>Bulan<input type="month" id="month" value="'+esc(today().slice(0,7))+'"></label><div id="reportRows"></div><div class="row">'+btn('printReport','','Cetak / PDF','')+btn('excelReport','','Muat turun Excel')+btn('export','','CSV')+'</div>') +
       card('<h2>Jangka hayat aset</h2>'+table(
         isAdmin()?['Siri','Lokasi','Tahun pembuatan tong','Tarikh luput','Jangka hayat']:['Siri','Lokasi','Tarikh luput'],
         data.extinguishers.map(a=>isAdmin()?
@@ -593,31 +593,24 @@ function excelReport() {
   const url=URL.createObjectURL(new Blob([xml],{type:'application/vnd.ms-excel;charset=utf-8'}));
   const a=document.createElement('a'); a.href=url; a.download='laporan-'+month+'.xls'; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-async function printReport() {
-  const month=document.querySelector('#month').value, photos=document.querySelector('#includePhotos').checked;
+function printReport() {
+  const month=document.querySelector('#month').value;
+  if(!month) throw new Error('Pilih bulan laporan.');
   document.querySelector('#print-report')?.remove();
   const report=document.createElement('section'); report.id='print-report';
-  const assets=[...data.extinguishers].sort((a,b)=>String(a.location).localeCompare(String(b.location),'ms',{numeric:true}));
-  report.innerHTML='<h1>Laporan pemeriksaan · '+esc(month)+'</h1>'+
+  const latest=new Map();
+  for(const i of monthInspections()) {
+    const previous=latest.get(Number(i.extinguisher_id));
+    if(!previous || i.inspection_date>previous.inspection_date || (i.inspection_date===previous.inspection_date && i.id>previous.id)) latest.set(Number(i.extinguisher_id),i);
+  }
+  const assets=data.extinguishers.filter(a=>latest.has(a.id)).sort((a,b)=>String(a.location).localeCompare(String(b.location),'ms',{numeric:true}));
+  report.innerHTML='<h1>Laporan pemeriksaan pemadam api</h1>'+
     '<section class="print-lifespan"><h2>Jangka hayat aset</h2><table><thead><tr>'+
     ['Lokasi','Tahun pembuatan tong','Tarikh luput','Jangka hayat'].map(h=>'<th scope="col">'+esc(h)+'</th>').join('')+
     '</tr></thead><tbody>'+assets.map(a=>'<tr>'+
-      [a.location,assetManufactureYear(a) || 'Belum diisi',a.expiry_date || 'Belum diisi',a.lifespan ? a.lifespan+' tahun' : 'Belum diisi']
+      [a.location,latest.get(a.id)?.manufacture_year || a.manufacturer_date?.slice(0,4) || 'Belum diisi',latest.get(a.id)?.expiry_date || a.expiry_date || 'Belum diisi',a.lifespan ? a.lifespan+' tahun' : 'Belum diisi']
         .map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+
-    '</tbody></table></section><h2>Rekod pemeriksaan</h2>';
-  for(const i of monthInspections()) {
-    const item=document.createElement('article');
-    item.innerHTML='<h2>'+esc(assetName(i.extinguisher_id))+'</h2><p>'+esc(i.inspection_date)+' · '+esc(userName(i.user_id))+'</p>'+
-      '<p>Tahun pembuatan: '+esc(i.manufacture_year || '—')+' · Tarikh luput: '+esc(i.expiry_date || '—')+'</p>'+
-      '<p>Tekanan: '+esc(i.pressure_status)+' · Fizikal: '+esc(i.physical_condition)+' · Pin: '+esc(i.pin_seal)+' · Hos: '+esc(i.hose_nozzle)+' · Label: '+esc(i.label_status)+'</p><p>'+esc(i.remarks)+'</p>';
-    if(photos && i.photo_path) {
-      try {
-        const image=document.createElement('img'); image.src=await photoData(i.photo_path);
-        await image.decode(); item.append(image);
-      } catch { const note=document.createElement('p'); note.textContent='Foto tidak tersedia untuk akses ini.'; item.append(note); }
-    }
-    report.append(item);
-  }
+    (assets.length?'':'<tr><td colspan="4">Tiada rekod untuk bulan dipilih.</td></tr>')+'</tbody></table></section>';
   document.body.append(report);
   window.addEventListener('afterprint',()=>report.remove(),{once:true});
   window.print();
