@@ -96,13 +96,14 @@ function render() {
     view.innerHTML = '<h1>Aset</h1>' + [...groups].map(([group,items])=>card('<h2>'+esc(group)+'</h2>'+table(['Siri','Lokasi','Jenis','Luput','Status',''],items.map(a=>[esc(a.serial_number),esc(a.location),esc(a.type),esc(a.expiry_date || 'Belum diisi'),esc(a.status),isAdmin()?btn('editAsset',a.id,'Edit')+' '+btn('deleteAsset',a.id,'Padam','danger'):''])))).join('') + form;
   } else if (page === 'inspect') {
     const options = data.extinguishers.filter(a=>a.status==='Aktif').map(a=>[a.id,assetName(a.id)]);
-    view.innerHTML = '<h1>Rekod pemeriksaan</h1>' + card('<h2>Senarai semakan hari ini</h2>'+checklist(data.extinguishers.filter(a=>a.status==='Aktif'))) + card('<form id="inspection">' + select('Aset','extinguisher_id',options) + field('Tarikh','inspection_date','date',today(),'required') +
+    view.innerHTML = '<h1>Pemeriksaan</h1>' + card('<h2>Buat pemeriksaan</h2><p class="muted">Pilih lokasi, isi keadaan pemadam api dan tekan Simpan pemeriksaan.</p><form id="inspection">' + select('Lokasi / aset','extinguisher_id',options) + field('Tarikh','inspection_date','date',today(),'required') +
       select('Tekanan','pressure_status',[['green','Normal'],['red_low','Rendah'],['red_high','Tinggi']]) +
       select('Keadaan fizikal','physical_condition',[['ok','Baik'],['damaged','Rosak']]) +
       select('Pin dan seal','pin_seal',[['ok','Baik'],['broken','Rosak']]) +
       select('Hos dan nozel','hose_nozzle',[['ok','Baik'],['damaged','Rosak']]) +
       select('Label','label_status',[['clear','Jelas'],['unclear','Tidak jelas']]) +
-      '<label>Catatan<textarea name="remarks"></textarea></label>' + field('Foto (JPEG, PNG atau WebP, maksimum 4 MB)','photo','file','','accept="image/jpeg,image/png,image/webp"') + submit('Simpan pemeriksaan') + '</form>');
+        '<label>Catatan<textarea name="remarks"></textarea></label>' + field('Foto (JPEG, PNG atau WebP, maksimum 4 MB)','photo','file','','accept="image/jpeg,image/png,image/webp"') + submit('Simpan pemeriksaan') + '</form>') +
+      card('<h2>Status semua lokasi hari ini</h2><div id="daily-list">'+checklist(data.extinguishers.filter(a=>a.status==='Aktif'))+'</div>');
   } else if (page === 'history') {
     view.innerHTML = '<h1>Sejarah pemeriksaan</h1>' + card(inspectionTable(data.inspections));
   } else if (page === 'reports') {
@@ -313,8 +314,8 @@ onAuthStateChanged(auth,async user=>{
       if(page==='dashboard') render();
       else if(page==='inspect') {
         const view=document.querySelector('#view');
-        const section=view?.querySelector('.card');
-        if(section) section.innerHTML='<h2>Senarai semakan hari ini</h2>'+checklist(data.extinguishers.filter(a=>a.status==='Aktif'));
+        const section=view?.querySelector('#daily-list');
+        if(section) section.innerHTML=checklist(data.extinguishers.filter(a=>a.status==='Aktif'));
       }
     },error);
   } catch(e) { profile=null; await signOut(auth); error(e); }
