@@ -103,7 +103,9 @@ function render() {
     const sorted = [...data.extinguishers].sort((a,b)=>String(a.location).localeCompare(String(b.location),'ms',{numeric:true}));
     for (const a of sorted) {
       const m=String(a.location).match(/^Perumahan (Pekerja|Staff) ([A-Z])\d/i);
-      const group=m ? 'Perumahan '+m[1]+' · Blok '+m[2].toUpperCase() : 'Lokasi lain';
+        const staff=String(a.location).match(/^Perumahan Staff\s*-?\s*([A-Z])/i);
+        const group=staff ? 'Perumahan Staff · '+staff[1].toUpperCase() :
+          m ? 'Perumahan '+m[1]+' · Blok '+m[2].toUpperCase() : 'Lokasi lain';
       if (!groups.has(group)) groups.set(group,[]);
       groups.get(group).push(a);
     }
