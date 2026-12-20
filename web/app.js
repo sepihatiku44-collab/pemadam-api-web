@@ -172,7 +172,11 @@ function render() {
         '<label>Tarikh<input type="date" id="resetDate" value="'+today()+'"></label><div id="resetList">'+resetList(today())+'</div>'):'');
   } else if (page === 'reports') {
     view.innerHTML = '<h1>Laporan</h1>' + card('<h2>Laporan bulanan</h2><label>Bulan<input type="month" id="month" value="'+esc(today().slice(0,7))+'"></label><div id="reportRows"></div><label><input class="check" type="checkbox" id="includePhotos"> Sertakan foto dalam PDF</label><div class="row">'+btn('printReport','','Cetak / PDF','')+btn('excelReport','','Muat turun Excel')+btn('export','','CSV')+'</div>') +
-      card('<h2>Jangka hayat aset</h2>'+table(['Siri','Lokasi','Tarikh luput'],data.extinguishers.map(a=>[esc(a.serial_number),esc(a.location),esc(a.expiry_date)])));
+      card('<h2>Jangka hayat aset</h2>'+table(
+        isAdmin()?['Siri','Lokasi','Tahun pembuatan tong','Tarikh luput','Jangka hayat']:['Siri','Lokasi','Tarikh luput'],
+        data.extinguishers.map(a=>isAdmin()?
+          [esc(a.serial_number),esc(a.location),esc(assetManufactureYear(a) || 'Belum diisi'),esc(a.expiry_date || 'Belum diisi'),esc(a.lifespan ? a.lifespan+' tahun' : 'Belum diisi')]:
+          [esc(a.serial_number),esc(a.location),esc(a.expiry_date || 'Belum diisi')])) );
     reportRows();
   } else if (page === 'users' && isAdmin()) {
     view.innerHTML = '<h1>Pengguna</h1>' + card(table(['Nama','ID','Peranan',''],data.users.map(u=>[esc(u.full_name),esc(u.username),esc(u.role),u.id!==profile.id && u.firebase_uid?btn('deleteUser',u.id,'Tarik akses','danger'):'']))) +
@@ -207,6 +211,11 @@ function inspectionSelect(date) {
 function inspectionAssetName(id) {
   const asset=data.extinguishers.find(a=>a.id===Number(id));
   return asset ? assetName(id)+' · '+asset.type : assetName(id);
+}
+function assetManufactureYear(asset) {
+  const latest=data.inspections.filter(i=>Number(i.extinguisher_id)===asset.id && !i.reset_at && i.manufacture_year)
+    .sort((a,b)=>b.id-a.id)[0];
+  return latest?.manufacture_year || asset.manufacturer_date?.slice(0,4) || '';
 }
 async function syncInspectionOptions() {
   const form=document.querySelector('#inspection'); if(!form) return;
