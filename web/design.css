@@ -98,3 +98,82 @@ header { background: #153247; border-bottom: 3px solid #22b6a5; }
   .field-checklist { display: block; }
   .field-card { break-inside: avoid; }
 }
+
+.inspection-heading {
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.inspection-kicker {
+  display: inline-block;
+  color: #126b68;
+  background: #e1f3ef;
+  border-radius: 20px;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: .08em;
+}
+.inspection-heading h2 { margin: 9px 0 4px; }
+.inspection-heading p { margin: 0; }
+.inspection-section { padding: 20px 0; border-bottom: 1px solid var(--line); }
+.inspection-section h3 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 17px;
+  margin: 0 0 12px;
+}
+.inspection-section h3 span {
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  background: #dff1ed;
+  color: #126b68;
+  font-size: 13px;
+}
+.inspection-location, .inspection-checks {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 12px;
+}
+.inspection-location label { margin: 0; min-width: 0; }
+.inspection-location input, .inspection-location select,
+#inspection textarea { margin-top: 5px; }
+#inspection .choice-field {
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  background: #f7fafb;
+  border-radius: 12px;
+}
+#inspection .choice-field legend { padding: 0 5px; margin: 0; font-size: 14px; }
+#inspection .choice-options { gap: 6px; }
+#inspection .choice-options label { flex: 1 1 auto; }
+#inspection .choice-options span { padding: 8px 10px; text-align: center; font-size: 14px; }
+#inspection .photo-picker {
+  background: #f7fafb;
+  padding: 12px 15px;
+  margin-bottom: 0;
+}
+#inspection .photo-picker p { margin: 0 0 8px; font-size: 13px; }
+#inspection input[type=file] { margin-top: 5px; padding: 7px; font-size: 14px; background: white; }
+#inspection input[type=file]::file-selector-button {
+  border: 0;
+  border-radius: 6px;
+  background: #e1f3ef;
+  color: #126b68;
+  padding: 7px 10px;
+  margin-right: 8px;
+  font: inherit;
+  cursor: pointer;
+}
+.inspection-submit { display: flex; justify-content: flex-end; padding-top: 6px; }
+.inspection-submit .submit { min-height: 44px; padding: 10px 20px; }
+@media (max-width: 650px) {
+  .inspection-location, .inspection-checks { grid-template-columns: 1fr; gap: 10px; }
+  .inspection-section { padding: 15px 0; }
+  .inspection-submit .submit { width: 100%; }
+}
+
