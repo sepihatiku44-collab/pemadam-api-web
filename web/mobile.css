@@ -11,7 +11,7 @@
   .mobile-checklist li {
     counter-increment: location;
     position: relative;
-    padding: 12px 10px 12px 43px;
+    padding: 12px 88px 12px 43px;
     border-bottom: 1px solid #dce6eb;
   }
   .mobile-checklist li::before {
@@ -30,6 +30,8 @@
     font-size: 13px;
   }
   .checklist-location { font-weight: 700; overflow-wrap: anywhere; }
+  .checklist-photo { position: absolute; right: 3px; top: 12px; }
+  .checklist-photo .photo-thumb, .checklist-photo .thumb-empty { width: 72px; height: 64px; }
   .checklist-meta { display: grid; gap: 4px; margin: 6px 0; font-size: 14px; }
   .checklist-action { font-size: 14px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
   .mobile-checklist button { margin-top: 5px; min-height: 40px; font-size: 14px; }
