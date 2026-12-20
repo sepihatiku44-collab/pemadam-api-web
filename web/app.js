@@ -10,6 +10,7 @@ const passwordResetEnabled = false;
 const root = document.querySelector('#app'), account = document.querySelector('#account');
 const notice = document.querySelector('#notice');
 let profile = null, data = {}, page = 'dashboard', noticeTimer, dailyStatus = new Set(), stopStatus;
+let checklistFilter = {search:'',status:'all'};
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today = () => { const d=new Date(); return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-'); };
 const now = () => new Date().toISOString();
@@ -22,6 +23,8 @@ const field = (label, name, type='text', value='', extra='') => {
   return '<label>'+esc(label)+(type==='password'?'<span class="password-field">'+input+'<button type="button" class="toggle-password" aria-label="Papar kata laluan" aria-pressed="false">'+eye+'</button></span>':input)+'</label>';
 };
 const select = (label, name, options) => '<label>' + esc(label) + '<select name="' + name + '">' + options.map(x => '<option value="' + esc(x[0]) + '">' + esc(x[1]) + '</option>').join('') + '</select></label>';
+const choiceField = (label,name,options) => '<fieldset class="choice-field"><legend>'+esc(label)+'</legend><div class="choice-options">'+
+  options.map(([value,text],i)=>'<label><input type="radio" name="'+name+'" value="'+esc(value)+'" '+(i===0?'checked':'')+'><span>'+esc(text)+'</span></label>').join('')+'</div></fieldset>';
 const choices = arr => arr.map(x => [x,x]);
 const submit = text => '<button class="submit" type="submit">' + esc(text) + '</button>';
 const card = html => '<section class="card">' + html + '</section>';
@@ -84,14 +87,16 @@ function render() {
   account.innerHTML = '<div class="row"><span>' + esc(profile.username) + '</span>' + btn('logout','','Log keluar') + '</div>';
   const allowed = pages.filter(([p]) => isAdmin() || !['service','users','audit'].includes(p));
   const current=allowed.find(([p])=>p===page) || allowed[0];
-  root.innerHTML = '<nav class="dropdown-nav" aria-label="Menu utama"><details><summary>'+icon(current[0])+'<span>'+esc(current[1])+'</span><span class="chevron" aria-hidden="true">▾</span></summary><div class="dropdown-items">' +
+  const sidebar='<nav class="sidebar-nav" aria-label="Navigasi desktop"><div class="sidebar-title">MENU UTAMA</div>'+
+    allowed.map(([p,label])=>'<button aria-current="'+(p===page?'page':'false')+'" class="'+(p===page?'active':'')+'" data-action="page" data-id="'+p+'">'+icon(p)+esc(label)+'</button>').join('')+'</nav>';
+  root.innerHTML = sidebar + '<nav class="dropdown-nav" aria-label="Menu utama"><details><summary>'+icon(current[0])+'<span>'+esc(current[1])+'</span><span class="chevron" aria-hidden="true">▾</span></summary><div class="dropdown-items">' +
     allowed.map(([p,label]) => '<button aria-current="'+(p===page?'page':'false')+'" class="' + (p===page?'active':'') + '" data-action="page" data-id="' + p + '">' + icon(p) + label + '</button>').join('') + '</div></details></nav><div id="view"></div>';
   const view = document.querySelector('#view');
   if (page === 'dashboard') {
     const active=data.extinguishers.filter(a=>a.status==='Aktif');
     const done=active.filter(a=>checkedToday(a.id));
     const percent=active.length ? Math.round(done.length/active.length*100) : 0;
-    view.innerHTML = '<section class="hero"><div class="eyebrow">PUSAT PENGURUSAN</div><h1>Ringkasan pemeriksaan</h1><p>Pantau status aset dan kemajuan semakan harian.</p><div class="hero-progress"><span>Semakan hari ini</span><strong>'+percent+'%</strong><div class="track"><i style="width:'+percent+'%"></i></div></div></section><div class="grid metrics">' + [['Jumlah aset',data.extinguishers.length,'assets'],['Aset aktif',active.length,'dashboard'],['Diperiksa hari ini',done.length+' / '+active.length,'inspect']].map(([t,n,i])=>card('<div class="metric-icon">'+icon(i)+'</div><div class="muted">'+t+'</div><div class="metric">'+n+'</div>')).join('') + '</div>' + card('<h2>Senarai semakan hari ini</h2>'+checklist(active)) + card('<h2>Pemeriksaan terkini</h2>'+inspectionTable(data.inspections.slice(0,10)));
+    view.innerHTML = '<section class="hero"><div class="eyebrow">PUSAT PENGURUSAN</div><h1>Ringkasan pemeriksaan</h1><p>Pantau status aset dan kemajuan semakan harian.</p><div class="hero-progress"><span>Semakan hari ini</span><strong>'+percent+'%</strong><div class="track"><i style="width:'+percent+'%"></i></div></div></section><div class="grid metrics">' + [['Jumlah aset aktif',active.length,'assets'],['Selesai hari ini',done.length,'inspect'],['Belum diperiksa',active.length-done.length,'history']].map(([t,n,i])=>card('<div class="metric-icon">'+icon(i)+'</div><div class="muted">'+t+'</div><div class="metric">'+n+'</div>')).join('') + '</div>' + card('<h2>Senarai semakan hari ini</h2>'+checklist(active)) + card('<h2>Pemeriksaan terkini</h2>'+inspectionTable(data.inspections.slice(0,10)));
   } else if (page === 'assets') {
     const form = isAdmin() ? card('<h2>Daftar aset</h2><form id="asset">' + field('Nombor siri','serial_number','text','','required') + field('Lokasi','location','text','','required') + select('Jenis','type',choices(['ABC Powder','CO2','Foam','Water'])) + field('Tarikh pengilangan','manufacturer_date','date',today(),'required') + field('Jangka hayat (tahun)','lifespan','number','10','min="1" max="100" required') + submit('Simpan aset') + '</form>') : '';
     const groups = new Map();
@@ -106,11 +111,11 @@ function render() {
   } else if (page === 'inspect') {
     const options = data.extinguishers.filter(a=>a.status==='Aktif').map(a=>[a.id,assetName(a.id)]);
     view.innerHTML = '<h1>Pemeriksaan</h1>' + card('<h2>Buat pemeriksaan</h2><p class="muted">Pilih lokasi, isi keadaan pemadam api dan tekan Simpan pemeriksaan.</p><form id="inspection">' + select('Lokasi / aset','extinguisher_id',options) + field('Tarikh','inspection_date','date',today(),'required') +
-      select('Tekanan','pressure_status',[['green','Normal'],['red_low','Rendah'],['red_high','Tinggi']]) +
-        select('Keadaan fizikal','physical_condition',[['ok','Baik'],['damaged','Rosak'],['rust_bottom','Karat bahagian bawah']]) +
-      select('Pin dan seal','pin_seal',[['ok','Baik'],['broken','Rosak']]) +
-      select('Hos dan nozel','hose_nozzle',[['ok','Baik'],['damaged','Rosak']]) +
-      select('Label','label_status',[['clear','Jelas'],['unclear','Tidak jelas']]) +
+      choiceField('Tekanan','pressure_status',[['green','Normal'],['red_low','Rendah'],['red_high','Tinggi']]) +
+      choiceField('Keadaan fizikal','physical_condition',[['ok','Baik'],['damaged','Rosak'],['rust_bottom','Karat bahagian bawah']]) +
+      choiceField('Pin dan seal','pin_seal',[['ok','Baik'],['broken','Rosak']]) +
+      choiceField('Hos dan nozel','hose_nozzle',[['ok','Baik'],['damaged','Rosak']]) +
+      choiceField('Label','label_status',[['clear','Jelas'],['unclear','Tidak jelas']]) +
         '<label>Catatan<textarea name="remarks"></textarea></label>' + field('Foto (JPEG, PNG atau WebP, maksimum 4 MB)','photo','file','','accept="image/jpeg,image/png,image/webp"') + submit('Simpan pemeriksaan') + '</form>') +
       card('<h2>Status semua lokasi hari ini</h2><div id="daily-list">'+checklist(data.extinguishers.filter(a=>a.status==='Aktif'))+'</div>');
   } else if (page === 'history') {
@@ -149,6 +154,14 @@ function checkedToday(id) {
   return dailyStatus.has(Number(id)) || data.inspections.some(i=>Number(i.extinguisher_id)===Number(id) && String(i.inspection_date).slice(0,10)===today());
 }
 function checklist(assets) {
+  return '<div class="checklist-widget"><div class="checklist-filters"><label>Cari lokasi<input type="search" class="check-search" placeholder="Nama lokasi atau siri" value="'+esc(checklistFilter.search)+'"></label>'+
+    '<label>Status<select class="check-filter">'+[['all','Semua'],['pending','Belum diperiksa'],['done','Selesai']].map(([v,t])=>'<option value="'+v+'" '+(v===checklistFilter.status?'selected':'')+'>'+t+'</option>').join('')+'</select></label></div>'+
+    '<div class="checklist-results">'+checklistRows(assets)+'</div></div>';
+}
+function checklistRows(assets) {
+  const search=checklistFilter.search.trim().toLocaleLowerCase('ms');
+  assets=assets.filter(a=>(!search || [a.location,a.serial_number,a.type].some(v=>String(v).toLocaleLowerCase('ms').includes(search))) &&
+    (checklistFilter.status==='all' || (checklistFilter.status==='done')===checkedToday(a.id)));
   const sorted=[...assets].sort((a,b)=>String(a.location).localeCompare(String(b.location),'ms',{numeric:true}));
   const desktop=table(['Siri','Lokasi','Jenis','Status hari ini','Tindakan'],sorted.map(a=>[
     esc(a.serial_number),esc(a.location),esc(a.type),
@@ -162,6 +175,11 @@ function checklist(assets) {
     '<div class="checklist-action"><strong>Tindakan:</strong> '+
     (checkedToday(a.id)?'<span class="muted">Tiada tindakan</span>':btn('startInspect',a.id,'Buat pemeriksaan',''))+'</div></li>').join('')+'</ol>';
   return '<div class="desktop-checklist">'+desktop+'</div>'+mobile;
+}
+function refreshChecklist() {
+  document.querySelectorAll('.checklist-results').forEach(el=>{
+    el.innerHTML=checklistRows(data.extinguishers.filter(a=>a.status==='Aktif'));
+  });
 }
 function inspectionTable(rows) {
     const condition={ok:'Baik',damaged:'Rosak',rust_bottom:'Karat bahagian bawah'};
@@ -319,7 +337,21 @@ document.addEventListener('submit',async e=>{
   e.preventDefault(); const button=e.target.querySelector('[type=submit]'); if (button) button.disabled=true;
   try { await handleForm(e.target); } catch(err) { error(err); } finally { if(button) button.disabled=false; }
 });
-document.addEventListener('change',e=>{if(e.target.id==='month') reportRows();});
+document.addEventListener('input',e=>{
+  if(e.target.matches('.check-search')) {
+    checklistFilter.search=e.target.value;
+    document.querySelectorAll('.check-search').forEach(el=>{if(el!==e.target) el.value=checklistFilter.search;});
+    refreshChecklist();
+  }
+});
+document.addEventListener('change',e=>{
+  if(e.target.id==='month') reportRows();
+  if(e.target.matches('.check-filter')) {
+    checklistFilter.status=e.target.value;
+    document.querySelectorAll('.check-filter').forEach(el=>el.value=checklistFilter.status);
+    refreshChecklist();
+  }
+});
 document.addEventListener('click',e=>{
   const menu=document.querySelector('.dropdown-nav details');
   if(menu?.open && !menu.contains(e.target)) menu.open=false;
