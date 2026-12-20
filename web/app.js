@@ -61,16 +61,28 @@ function loginView() {
     field('Kata laluan','password','password','','required autocomplete="current-password"') + submit('Log masuk') + '</form></section>';
 }
 const pages = [['dashboard','Ringkasan'],['assets','Aset'],['inspect','Pemeriksaan'],['history','Sejarah'],['reports','Laporan'],['service','Servis'],['users','Pengguna'],['audit','Audit']];
+const icons = {
+  dashboard:'<path d="M3 3h8v8H3zM15 3h6v8h-6zM3 15h8v6H3zM15 15h6v6h-6z"/>',
+  assets:'<path d="M4 7h16v14H4zM8 7V3h8v4M8 12h8"/>',
+  inspect:'<path d="M8 4h8v4H8zM6 6H4v15h16V6h-2M8 14l3 3 5-6"/>',
+  history:'<path d="M3 12a9 9 0 1 0 3-7L3 8m0-5v5h5M12 7v5l3 2"/>',
+  reports:'<path d="M4 20V4m0 16h17M8 16v-5m5 5V7m5 9v-8"/>',
+  service:'<path d="M14 6a5 5 0 0 0-6 6L3 18l3 3 6-6a5 5 0 0 0 6-6l-3 3-3-3z"/>',
+  users:'<path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m6-10a4 4 0 1 0 0-8 4 4 0 0 0 0 8m8 3a4 4 0 0 1 4 4v3"/>',
+  audit:'<path d="M12 3l8 3v6c0 5-4 8-8 10-4-2-8-5-8-10V6zM9 12l2 2 4-5"/>'
+};
+function icon(name) { return '<svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+(icons[name]||'')+'</svg>'; }
 function render() {
   if (!profile) return loginView();
   account.innerHTML = '<div class="row"><span>' + esc(profile.username) + '</span>' + btn('logout','','Log keluar') + '</div>';
   const allowed = pages.filter(([p]) => isAdmin() || !['service','users','audit'].includes(p));
-  root.innerHTML = '<nav>' + allowed.map(([p,label]) => '<button class="' + (p===page?'active':'') + '" data-action="page" data-id="' + p + '">' + label + '</button>').join('') + '</nav><div id="view"></div>';
+  root.innerHTML = '<nav aria-label="Menu utama">' + allowed.map(([p,label]) => '<button aria-current="'+(p===page?'page':'false')+'" class="' + (p===page?'active':'') + '" data-action="page" data-id="' + p + '">' + icon(p) + label + '</button>').join('') + '</nav><div id="view"></div>';
   const view = document.querySelector('#view');
   if (page === 'dashboard') {
     const active=data.extinguishers.filter(a=>a.status==='Aktif');
     const done=active.filter(a=>checkedToday(a.id));
-    view.innerHTML = '<h1>Ringkasan</h1><div class="grid">' + [['Jumlah aset',data.extinguishers.length],['Aset aktif',active.length],['Diperiksa hari ini',done.length+' / '+active.length]].map(([t,n])=>card('<div class="muted">'+t+'</div><div class="metric">'+n+'</div>')).join('') + '</div>' + card('<h2>Senarai semakan hari ini</h2>'+checklist(active)) + card('<h2>Pemeriksaan terkini</h2>'+inspectionTable(data.inspections.slice(0,10)));
+    const percent=active.length ? Math.round(done.length/active.length*100) : 0;
+    view.innerHTML = '<section class="hero"><div class="eyebrow">PUSAT PENGURUSAN</div><h1>Ringkasan pemeriksaan</h1><p>Pantau status aset dan kemajuan semakan harian.</p><div class="hero-progress"><span>Semakan hari ini</span><strong>'+percent+'%</strong><div class="track"><i style="width:'+percent+'%"></i></div></div></section><div class="grid metrics">' + [['Jumlah aset',data.extinguishers.length,'assets'],['Aset aktif',active.length,'dashboard'],['Diperiksa hari ini',done.length+' / '+active.length,'inspect']].map(([t,n,i])=>card('<div class="metric-icon">'+icon(i)+'</div><div class="muted">'+t+'</div><div class="metric">'+n+'</div>')).join('') + '</div>' + card('<h2>Senarai semakan hari ini</h2>'+checklist(active)) + card('<h2>Pemeriksaan terkini</h2>'+inspectionTable(data.inspections.slice(0,10)));
   } else if (page === 'assets') {
     const form = isAdmin() ? card('<h2>Daftar aset</h2><form id="asset">' + field('Nombor siri','serial_number','text','','required') + field('Lokasi','location','text','','required') + select('Jenis','type',choices(['ABC Powder','CO2','Foam','Water'])) + field('Tarikh pengilangan','manufacturer_date','date',today(),'required') + field('Jangka hayat (tahun)','lifespan','number','10','min="1" max="100" required') + submit('Simpan aset') + '</form>') : '';
     const groups = new Map();
