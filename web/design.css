@@ -103,6 +103,25 @@ header { background: #153247; border-bottom: 3px solid #22b6a5; }
   padding-bottom: 16px;
   border-bottom: 1px solid var(--line);
 }
+.expiry-alert-group {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin: 8px 0;
+  padding: 10px 12px;
+}
+.expiry-alert-group summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  font-weight: 700;
+  list-style: none;
+}
+.expiry-alert-group summary::before { content: '▸'; color: #087f80; }
+.expiry-alert-group[open] summary::before { content: '▾'; }
+.expiry-alert-group summary span:first-child { flex: 1; }
+.expiry-alert-group .scroll { margin-top: 10px; }
 .inspection-kicker {
   display: inline-block;
   color: #126b68;
