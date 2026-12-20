@@ -157,9 +157,10 @@ function checklist(assets) {
   ]));
   if (!sorted.length) return desktop;
   const mobile='<ol class="mobile-checklist">'+sorted.map(a=>'<li><div class="checklist-location">'+esc(a.location)+'</div>'+
-    '<div class="checklist-meta"><span>'+esc(a.type)+'</span>'+
-    (checkedToday(a.id)?'<span class="pill done">Selesai</span>':'<span class="pill pending">Belum diperiksa</span>')+'</div>'+
-    (checkedToday(a.id)?'':btn('startInspect',a.id,'Buat pemeriksaan',''))+'</li>').join('')+'</ol>';
+    '<div class="checklist-meta"><div><strong>Jenis:</strong> '+esc(a.type)+'</div>'+
+    '<div><strong>Status:</strong> '+(checkedToday(a.id)?'<span class="pill done">Selesai</span>':'<span class="pill pending">Belum diperiksa</span>')+'</div></div>'+
+    '<div class="checklist-action"><strong>Tindakan:</strong> '+
+    (checkedToday(a.id)?'<span class="muted">Tiada tindakan</span>':btn('startInspect',a.id,'Buat pemeriksaan',''))+'</div></li>').join('')+'</ol>';
   return '<div class="desktop-checklist">'+desktop+'</div>'+mobile;
 }
 function inspectionTable(rows) {
