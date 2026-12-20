@@ -12,6 +12,8 @@ const notice = document.querySelector('#notice');
 let profile = null, data = {}, page = 'dashboard', noticeTimer, dailyStatus = new Set(), stopStatus;
 let checklistFilter = {search:'',status:'all',block:'all',type:'all'};
 let dailyIssues = new Set();
+let thumbnailObserver;
+const thumbnailCache = new Map();
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today = () => { const d=new Date(); return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-'); };
 const now = () => new Date().toISOString();
@@ -159,6 +161,7 @@ function render() {
     view.innerHTML = '<h1>Audit</h1>' + card(table(['Tarikh','Pengguna','Tindakan','Butiran'],data.audit_logs.map(a=>[esc(a.created_at),esc(userName(a.user_id)),esc(a.action),esc(a.details)])));
   }
   if(page==='inspect') syncInspectionOptions().catch(error);
+  hydrateThumbnails();
 }
 function checkedToday(id) {
   return dailyStatus.has(Number(id));
@@ -257,23 +260,56 @@ function checklistRows(assets) {
     (checklistFilter.status==='all' || (checklistFilter.status==='issue'?issueToday(a.id):
       checklistFilter.status==='done'?checkedToday(a.id) && !issueToday(a.id):!checkedToday(a.id))));
   const sorted=[...assets].sort((a,b)=>String(a.location).localeCompare(String(b.location),'ms',{numeric:true}));
-  const desktop=table(['Siri','Lokasi','Jenis','Status hari ini','Tindakan'],sorted.map(a=>[
+  const desktop=table(['Siri','Lokasi','Jenis','Status hari ini','Tindakan','Foto'],sorted.map(a=>[
     esc(a.serial_number),esc(a.location),esc(a.type),
     statusPill(a.id),
-    checkedToday(a.id)?'—':btn('startInspect',a.id,'Buat pemeriksaan','')
+    checkedToday(a.id)?'—':btn('startInspect',a.id,'Buat pemeriksaan',''), thumbnail(a)
   ]));
   if (!sorted.length) return desktop;
   const mobile='<ol class="mobile-checklist">'+sorted.map(a=>'<li><div class="checklist-location">'+esc(a.location)+'</div>'+
     '<div class="checklist-meta"><div><strong>Jenis:</strong> '+esc(a.type)+'</div>'+
     '<div><strong>Status:</strong> '+statusPill(a.id)+'</div></div>'+
     '<div class="checklist-action"><strong>Tindakan:</strong> '+
-    (checkedToday(a.id)?'<span class="muted">Tiada tindakan</span>':btn('startInspect',a.id,'Buat pemeriksaan',''))+'</div></li>').join('')+'</ol>';
+    (checkedToday(a.id)?'<span class="muted">Tiada tindakan</span>':btn('startInspect',a.id,'Buat pemeriksaan',''))+'</div><div class="checklist-photo">'+thumbnail(a)+'</div></li>').join('')+'</ol>';
   return '<div class="desktop-checklist">'+desktop+'</div>'+mobile;
+}
+function thumbnail(asset) {
+  const inspection=data.inspections.find(i=>Number(i.extinguisher_id)===asset.id && i.inspection_date===today() && !i.reset_at && i.photo_path);
+  if(!inspection) return '<span class="thumb-empty" aria-label="Tiada pratonton foto">Foto</span>';
+  return '<button type="button" class="photo-thumb" data-action="photo" data-id="'+inspection.id+'" aria-label="Lihat foto pemeriksaan">'+
+    '<img alt="Foto pemeriksaan" data-thumb-id="'+inspection.id+'" hidden><span>Foto</span></button>';
+}
+function hydrateThumbnails() {
+  const images=document.querySelectorAll('img[data-thumb-id]');
+  if(!images.length) return;
+  const loadThumb=async image=>{
+    const id=Number(image.dataset.thumbId), inspection=data.inspections?.find(i=>i.id===id);
+    if(!inspection?.photo_path) return;
+    try {
+      if(!thumbnailCache.has(id)) thumbnailCache.set(id,(async()=>{
+        const source=await photoData(inspection.photo_path), img=new Image(); img.src=source; await img.decode();
+        const canvas=document.createElement('canvas'), scale=Math.min(1,160/Math.max(img.width,img.height));
+        canvas.width=Math.max(1,Math.round(img.width*scale)); canvas.height=Math.max(1,Math.round(img.height*scale));
+        canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
+        return canvas.toDataURL('image/jpeg',0.8);
+      })());
+      image.src=await thumbnailCache.get(id); image.hidden=false;
+      image.nextElementSibling.hidden=true;
+    } catch { thumbnailCache.delete(id); }
+  };
+  if(!('IntersectionObserver' in window)) { images.forEach(loadThumb); return; }
+  if(!thumbnailObserver) thumbnailObserver=new IntersectionObserver(entries=>{
+    for(const entry of entries) if(entry.isIntersecting) {
+      thumbnailObserver.unobserve(entry.target); loadThumb(entry.target.querySelector('img'));
+    }
+  },{rootMargin:'100px'});
+  images.forEach(image=>thumbnailObserver.observe(image.parentElement));
 }
 function refreshChecklist() {
   document.querySelectorAll('.checklist-results').forEach(el=>{
     el.innerHTML=checklistRows(data.extinguishers.filter(a=>a.status==='Aktif'));
   });
+  hydrateThumbnails();
 }
 function inspectionTable(rows) {
     const condition={ok:'Baik',damaged:'Rosak',rust_bottom:'Karat bahagian bawah'};
@@ -586,6 +622,7 @@ document.addEventListener('click',async e=>{
 });
 onAuthStateChanged(auth,async user=>{
   if(stopStatus) stopStatus();
+  thumbnailCache.clear();
   profile=null; data={}; dailyStatus=new Set(); dailyIssues=new Set(); page='dashboard';
   if (!user) return loginView();
   try {
@@ -602,6 +639,7 @@ onAuthStateChanged(auth,async user=>{
         const view=document.querySelector('#view');
         const section=view?.querySelector('#daily-list');
         if(section) section.innerHTML=checklist(data.extinguishers.filter(a=>a.status==='Aktif'));
+          hydrateThumbnails();
           syncInspectionOptions().catch(error);
       }
     },error);
