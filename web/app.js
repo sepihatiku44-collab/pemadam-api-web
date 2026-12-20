@@ -1,10 +1,12 @@
 import { initializeApp, deleteApp } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js';
-import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, createUserWithEmailAndPassword } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, createUserWithEmailAndPassword, EmailAuthProvider, reauthenticateWithCredential, updatePassword } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
+import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-functions.js';
 import { getFirestore, collection, doc, getDoc, getDocs, query, where, runTransaction, writeBatch, setDoc, onSnapshot } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import { firebaseConfig } from './firebase-config.js';
 
 const firebase = initializeApp(firebaseConfig);
 const auth = getAuth(firebase), db = getFirestore(firebase);
+const passwordResetEnabled = false;
 const root = document.querySelector('#app'), account = document.querySelector('#account');
 const notice = document.querySelector('#notice');
 let profile = null, data = {}, page = 'dashboard', noticeTimer, dailyStatus = new Set(), stopStatus;
@@ -60,7 +62,7 @@ function loginView() {
     field('ID atau emel','username','text','','required autocomplete="username"') +
     field('Kata laluan','password','password','','required autocomplete="current-password"') + submit('Log masuk') + '</form></section>';
 }
-const pages = [['dashboard','Ringkasan'],['assets','Aset'],['inspect','Pemeriksaan'],['history','Sejarah'],['reports','Laporan'],['service','Servis'],['users','Pengguna'],['audit','Audit']];
+const pages = [['dashboard','Ringkasan'],['assets','Aset'],['inspect','Pemeriksaan'],['history','Sejarah'],['reports','Laporan'],['service','Servis'],['users','Pengguna'],['audit','Audit'],['account','Akaun saya']];
 const icons = {
   dashboard:'<path d="M3 3h8v8H3zM15 3h6v8h-6zM3 15h8v6H3zM15 15h6v6h-6z"/>',
   assets:'<path d="M4 7h16v14H4zM8 7V3h8v4M8 12h8"/>',
@@ -69,7 +71,8 @@ const icons = {
   reports:'<path d="M4 20V4m0 16h17M8 16v-5m5 5V7m5 9v-8"/>',
   service:'<path d="M14 6a5 5 0 0 0-6 6L3 18l3 3 6-6a5 5 0 0 0 6-6l-3 3-3-3z"/>',
   users:'<path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m6-10a4 4 0 1 0 0-8 4 4 0 0 0 0 8m8 3a4 4 0 0 1 4 4v3"/>',
-  audit:'<path d="M12 3l8 3v6c0 5-4 8-8 10-4-2-8-5-8-10V6zM9 12l2 2 4-5"/>'
+  audit:'<path d="M12 3l8 3v6c0 5-4 8-8 10-4-2-8-5-8-10V6zM9 12l2 2 4-5"/>',
+  account:'<path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m6-10a4 4 0 1 0 0-8 4 4 0 0 0 0 8"/>'
 };
 function icon(name) { return '<svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+(icons[name]||'')+'</svg>'; }
 function render() {
@@ -119,11 +122,21 @@ function render() {
       '<label>Catatan<textarea name="remarks"></textarea></label>' + submit('Simpan servis') + '</form>') +
       card(table(['Aset','Tarikh','Jenis','Vendor','Kos'],data.service_logs.map(s=>[esc(assetName(s.extinguisher_id)),esc(s.service_date),esc(s.service_type),esc(s.vendor_name),esc(s.cost)])));
   } else if (page === 'users' && isAdmin()) {
-    view.innerHTML = '<h1>Pengguna</h1>' + card(table(['Nama','ID','Peranan',''],data.users.map(u=>[esc(u.full_name),esc(u.username),esc(u.role),u.id!==profile.id?btn('deleteUser',u.id,'Tarik akses','danger'):'']))) +
+    view.innerHTML = '<h1>Pengguna</h1>' + card(table(['Nama','ID','Peranan',''],data.users.map(u=>[esc(u.full_name),esc(u.username),esc(u.role),u.id!==profile.id && u.firebase_uid?btn('deleteUser',u.id,'Tarik akses','danger'):'']))) +
       card('<h2>Daftar pengguna</h2><p class="muted">ID digunakan untuk log masuk. Kata laluan minimum 6 aksara.</p><form id="user">' +
       field('Nama penuh','full_name','text','','required') + field('ID pengguna','username','text','','required pattern="[a-zA-Z0-9._-]+"') +
       field('Kata laluan awal','password','password','','required minlength="6" autocomplete="new-password"') +
-      select('Peranan','role',[['user','Pemeriksa'],['admin','Pentadbir']]) + submit('Daftar') + '</form>');
+        select('Peranan','role',[['user','Pemeriksa'],['admin','Pentadbir']]) + submit('Daftar') + '</form>') +
+      (passwordResetEnabled ? card('<h2>Tetapkan semula kata laluan pemeriksa</h2><form id="resetPassword">' +
+        select('Pemeriksa','target',data.users.filter(u=>u.role==='user' && u.firebase_uid).map(u=>[u.id,u.full_name+' · '+u.username])) +
+        field('Kata laluan baharu pemeriksa','newPassword','password','','required minlength="6" maxlength="128" autocomplete="new-password"') +
+        field('Kata laluan admin semasa','currentPassword','password','','required autocomplete="current-password"') + submit('Tetapkan semula') + '</form>') :
+        card('<h2>Kata laluan pemeriksa</h2><p class="muted">Pemeriksa boleh menukar kata laluan melalui Akaun saya. Tetapan semula oleh admin belum diaktifkan.</p>'));
+  } else if (page === 'account') {
+    view.innerHTML = '<h1>Akaun saya</h1>' + card('<h2>Tukar kata laluan</h2><form id="ownPassword">' +
+      field('Kata laluan semasa','currentPassword','password','','required autocomplete="current-password"') +
+      field('Kata laluan baharu','newPassword','password','','required minlength="6" maxlength="128" autocomplete="new-password"') +
+      field('Sahkan kata laluan baharu','confirmPassword','password','','required autocomplete="new-password"') + submit('Tukar kata laluan') + '</form>');
   } else if (page === 'audit' && isAdmin()) {
     view.innerHTML = '<h1>Audit</h1>' + card(table(['Tarikh','Pengguna','Tindakan','Butiran'],data.audit_logs.map(a=>[esc(a.created_at),esc(userName(a.user_id)),esc(a.action),esc(a.details)])));
   }
@@ -207,6 +220,23 @@ function addYears(date, years) { return String(Number(date.slice(0,4))+years) + 
 function formData(form) { return Object.fromEntries(new FormData(form).entries()); }
 async function handleForm(form) {
   const f = formData(form);
+  if (form.id === 'ownPassword' || form.id === 'resetPassword') {
+    const user=auth.currentUser;
+    if (!user?.email) throw new Error('Sila log masuk semula.');
+    if (form.id==='ownPassword' && f.newPassword!==f.confirmPassword) throw new Error('Pengesahan kata laluan tidak sepadan.');
+    if (form.id==='resetPassword' && !isAdmin()) throw new Error('Akses admin diperlukan.');
+    await reauthenticateWithCredential(user,EmailAuthProvider.credential(user.email,f.currentPassword));
+    if (form.id==='ownPassword') {
+      await updatePassword(user,f.newPassword);
+    } else {
+      const target=data.users.find(u=>u.id===Number(f.target) && u.role==='user' && u.firebase_uid);
+      if (!target) throw new Error('Pilih pemeriksa yang sah.');
+      await httpsCallable(getFunctions(firebase,'asia-southeast1'),'resetInspectorPassword')({uid:target.firebase_uid,password:f.newPassword});
+    }
+    form.reset();
+    message('Kata laluan berjaya ditukar.');
+    return;
+  }
   if (form.id === 'login') {
     let login = f.username.trim().toLowerCase();
     if (!login.includes('@')) login += '@' + firebaseConfig.projectId + '.example.com';
