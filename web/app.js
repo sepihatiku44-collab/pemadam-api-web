@@ -168,8 +168,12 @@ function checkedToday(id) {
 }
 function inspectionSelect(date) {
   return '<label>Lokasi / aset<select name="extinguisher_id" required><option value="">Pilih lokasi</option>'+
-    data.extinguishers.filter(a=>a.status==='Aktif').map(a=>'<option value="'+a.id+'" '+(date===today() && checkedToday(a.id)?'disabled':'')+'>'+
-      esc(assetName(a.id))+(date===today() && checkedToday(a.id)?' · Selesai':'')+'</option>').join('')+'</select></label>';
+    data.extinguishers.filter(a=>a.status==='Aktif').sort((a,b)=>String(a.location).localeCompare(String(b.location),'ms',{numeric:true})).map(a=>'<option value="'+a.id+'" '+(date===today() && checkedToday(a.id)?'disabled':'')+'>'+
+      esc(inspectionAssetName(a.id))+(date===today() && checkedToday(a.id)?' · Selesai':'')+'</option>').join('')+'</select></label>';
+}
+function inspectionAssetName(id) {
+  const asset=data.extinguishers.find(a=>a.id===Number(id));
+  return asset ? assetName(id)+' · '+asset.type : assetName(id);
 }
 async function syncInspectionOptions() {
   const form=document.querySelector('#inspection'); if(!form) return;
@@ -182,7 +186,7 @@ async function syncInspectionOptions() {
   for(const option of selectEl.options) {
     if(!option.value) continue;
     const id=Number(option.value); option.disabled=completed.has(id);
-    option.textContent=assetName(id)+(option.disabled?' · Selesai':'');
+    option.textContent=inspectionAssetName(id)+(option.disabled?' · Selesai':'');
   }
   selectEl.value=completed.has(Number(previous))?'':previous;
   form.querySelector('[type=submit]').disabled=![...selectEl.options].some(o=>o.value && !o.disabled);
