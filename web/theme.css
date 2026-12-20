@@ -130,3 +130,20 @@ input, select, textarea { border-color: #c5d4dd; border-radius: 10px; }
   box-shadow: 0 8px 24px #19354b26;
 }
 .dropdown-nav .dropdown-items button { display: flex; width: 100%; justify-content: flex-start; min-height: 42px; }
+.password-field { display: block; position: relative; }
+.password-field input { padding-right: 52px; }
+.toggle-password {
+  position: absolute;
+  right: 3px;
+  top: 3px;
+  bottom: 3px;
+  width: 42px;
+  min-height: 0;
+  padding: 8px;
+  display: grid;
+  place-items: center;
+  color: #456477;
+  background: transparent;
+}
+.toggle-password svg { width: 22px; height: 22px; }
+.toggle-password[aria-pressed="true"] { color: #087f80; background: #e1f3ef; }
