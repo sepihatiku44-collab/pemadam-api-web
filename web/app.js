@@ -1,0 +1,259 @@
+import { initializeApp, deleteApp } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js';
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, createUserWithEmailAndPassword } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
+import { getFirestore, collection, doc, getDoc, getDocs, query, where, runTransaction, writeBatch, setDoc } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
+import { firebaseConfig } from './firebase-config.js';
+
+const firebase = initializeApp(firebaseConfig);
+const auth = getAuth(firebase), db = getFirestore(firebase);
+const root = document.querySelector('#app'), account = document.querySelector('#account');
+const notice = document.querySelector('#notice');
+let profile = null, data = {}, page = 'dashboard', noticeTimer;
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const today = () => { const d=new Date(); return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-'); };
+const now = () => new Date().toISOString();
+const isAdmin = () => profile?.role === 'admin';
+const ref = (table, id) => doc(db, 'pemadam_' + table, String(id));
+const meta = () => ref('meta', 'state');
+const field = (label, name, type='text', value='', extra='') => '<label>' + esc(label) + '<input name="' + name + '" type="' + type + '" value="' + esc(value) + '" ' + extra + '></label>';
+const select = (label, name, options) => '<label>' + esc(label) + '<select name="' + name + '">' + options.map(x => '<option value="' + esc(x[0]) + '">' + esc(x[1]) + '</option>').join('') + '</select></label>';
+const choices = arr => arr.map(x => [x,x]);
+const submit = text => '<button class="submit" type="submit">' + esc(text) + '</button>';
+const card = html => '<section class="card">' + html + '</section>';
+const btn = (action, id, label, cls='secondary') => '<button class="' + cls + '" data-action="' + action + '" data-id="' + esc(id) + '">' + esc(label) + '</button>';
+function message(s) { notice.textContent = s; clearTimeout(noticeTimer); noticeTimer = setTimeout(() => notice.textContent = '', 4500); }
+function error(e) { console.error(e); message(e?.code === 'permission-denied' ? 'Akses ditolak oleh Firebase.' : (e?.message || 'Operasi gagal.')); }
+function table(headers, rows) {
+  return '<div class="scroll"><table><thead><tr>' + headers.map(h => '<th>' + esc(h) + '</th>').join('') + '</tr></thead><tbody>' +
+    (rows.length ? rows.map(r => '<tr>' + r.map(c => '<td>' + c + '</td>').join('') + '</tr>').join('') : '<tr><td colspan="' + headers.length + '">Tiada rekod.</td></tr>') + '</tbody></table></div>';
+}
+async function read(table, condition) {
+  const col = collection(db, 'pemadam_' + table);
+  const snapshot = await getDocs(condition ? query(col, where(condition[0], '==', condition[1])) : col);
+  return snapshot.docs.map(d => ({...d.data(), id: Number(d.id)})).sort((a,b) => b.id-a.id);
+}
+async function load() {
+  const [extinguishers, inspections, service_logs, users, audit_logs] = await Promise.all([
+    read('extinguishers'), read('inspections', isAdmin() ? null : ['user_id',profile.id]),
+    isAdmin() ? read('service_logs') : [],
+    isAdmin() ? read('users') : [],
+    isAdmin() ? read('audit_logs') : []
+  ]);
+  data = {extinguishers, inspections, service_logs, users, audit_logs};
+}
+function assetName(id) { const a = data.extinguishers.find(x => x.id === Number(id)); return a ? a.serial_number + ' · ' + a.location : '#' + id; }
+function userName(id) { return data.users.find(x => x.id === Number(id))?.full_name || (profile.id === Number(id) ? profile.username : '#' + id); }
+function loginView() {
+  account.innerHTML = '';
+  root.innerHTML = '<section class="card login"><h1>Log masuk</h1><p class="muted">Gunakan ID pemeriksa atau emel pentadbir Firebase.</p><form id="login">' +
+    field('ID atau emel','username','text','','required autocomplete="username"') +
+    field('Kata laluan','password','password','','required autocomplete="current-password"') + submit('Log masuk') + '</form></section>';
+}
+const pages = [['dashboard','Ringkasan'],['assets','Aset'],['inspect','Pemeriksaan'],['history','Sejarah'],['reports','Laporan'],['service','Servis'],['users','Pengguna'],['audit','Audit']];
+function render() {
+  if (!profile) return loginView();
+  account.innerHTML = '<div class="row"><span>' + esc(profile.username) + '</span>' + btn('logout','','Log keluar') + '</div>';
+  const allowed = pages.filter(([p]) => isAdmin() || !['service','users','audit'].includes(p));
+  root.innerHTML = '<nav>' + allowed.map(([p,label]) => '<button class="' + (p===page?'active':'') + '" data-action="page" data-id="' + p + '">' + label + '</button>').join('') + '</nav><div id="view"></div>';
+  const view = document.querySelector('#view');
+  if (page === 'dashboard') {
+    view.innerHTML = '<h1>Ringkasan</h1><div class="grid">' + [['Jumlah aset',data.extinguishers.length],['Aset aktif',data.extinguishers.filter(x=>x.status==='Aktif').length],['Pemeriksaan',data.inspections.length]].map(([t,n])=>card('<div class="muted">'+t+'</div><div class="metric">'+n+'</div>')).join('') + '</div>' + card('<h2>Pemeriksaan terkini</h2>'+inspectionTable(data.inspections.slice(0,10)));
+  } else if (page === 'assets') {
+    const form = isAdmin() ? card('<h2>Daftar aset</h2><form id="asset">' + field('Nombor siri','serial_number','text','','required') + field('Lokasi','location','text','','required') + select('Jenis','type',choices(['ABC Powder','CO2','Foam','Water'])) + field('Tarikh pengilangan','manufacturer_date','date',today(),'required') + field('Jangka hayat (tahun)','lifespan','number','10','min="1" max="100" required') + submit('Simpan aset') + '</form>') : '';
+    view.innerHTML = '<h1>Aset</h1>' + card(table(['Siri','Lokasi','Jenis','Luput','Status',''],data.extinguishers.map(a=>[esc(a.serial_number),esc(a.location),esc(a.type),esc(a.expiry_date),esc(a.status),isAdmin()?btn('editAsset',a.id,'Edit')+' '+btn('deleteAsset',a.id,'Padam','danger'):'']))) + form;
+  } else if (page === 'inspect') {
+    const options = data.extinguishers.filter(a=>a.status==='Aktif').map(a=>[a.id,assetName(a.id)]);
+    view.innerHTML = '<h1>Rekod pemeriksaan</h1>' + card('<form id="inspection">' + select('Aset','extinguisher_id',options) + field('Tarikh','inspection_date','date',today(),'required') +
+      select('Tekanan','pressure_status',[['green','Normal'],['red_low','Rendah'],['red_high','Tinggi']]) +
+      select('Keadaan fizikal','physical_condition',[['ok','Baik'],['damaged','Rosak']]) +
+      select('Pin dan seal','pin_seal',[['ok','Baik'],['broken','Rosak']]) +
+      select('Hos dan nozel','hose_nozzle',[['ok','Baik'],['damaged','Rosak']]) +
+      select('Label','label_status',[['clear','Jelas'],['unclear','Tidak jelas']]) +
+      '<label>Catatan<textarea name="remarks"></textarea></label>' + field('Foto (JPEG, PNG atau WebP, maksimum 4 MB)','photo','file','','accept="image/jpeg,image/png,image/webp"') + submit('Simpan pemeriksaan') + '</form>');
+  } else if (page === 'history') {
+    view.innerHTML = '<h1>Sejarah pemeriksaan</h1>' + card(inspectionTable(data.inspections));
+  } else if (page === 'reports') {
+    view.innerHTML = '<h1>Laporan</h1>' + card('<h2>Laporan bulanan</h2><label>Bulan<input type="month" id="month" value="'+esc(today().slice(0,7))+'"></label><div id="reportRows"></div>'+btn('export','','Muat turun CSV')) +
+      card('<h2>Jangka hayat aset</h2>'+table(['Siri','Lokasi','Tarikh luput'],data.extinguishers.map(a=>[esc(a.serial_number),esc(a.location),esc(a.expiry_date)])));
+    reportRows();
+  } else if (page === 'service' && isAdmin()) {
+    view.innerHTML = '<h1>Servis</h1>' + card('<form id="service"><label>Aset (pilih satu atau lebih)<select name="assets" multiple required size="6">' + data.extinguishers.map(a=>'<option value="'+a.id+'">'+esc(assetName(a.id))+'</option>').join('') + '</select></label>' +
+      field('Tarikh servis','service_date','date',today(),'required') + select('Jenis servis','service_type',choices(['Servis Tahunan','Isian Semula (Refill)','Ujian Hidrostatik','Tukar Alat Ganti','Pembelian Alat Moden','Lain-lain'])) +
+      field('Vendor','vendor_name') + field('Kos (RM)','cost','number','0','min="0" step="0.01"') + field('Servis seterusnya','next_service_date','date') +
+      '<label>Catatan<textarea name="remarks"></textarea></label>' + submit('Simpan servis') + '</form>') +
+      card(table(['Aset','Tarikh','Jenis','Vendor','Kos'],data.service_logs.map(s=>[esc(assetName(s.extinguisher_id)),esc(s.service_date),esc(s.service_type),esc(s.vendor_name),esc(s.cost)])));
+  } else if (page === 'users' && isAdmin()) {
+    view.innerHTML = '<h1>Pengguna</h1>' + card(table(['Nama','ID','Peranan',''],data.users.map(u=>[esc(u.full_name),esc(u.username),esc(u.role),u.id!==profile.id?btn('deleteUser',u.id,'Tarik akses','danger'):'']))) +
+      card('<h2>Daftar pengguna</h2><p class="muted">ID digunakan untuk log masuk. Kata laluan minimum 6 aksara.</p><form id="user">' +
+      field('Nama penuh','full_name','text','','required') + field('ID pengguna','username','text','','required pattern="[a-zA-Z0-9._-]+"') +
+      field('Kata laluan awal','password','password','','required minlength="6" autocomplete="new-password"') +
+      select('Peranan','role',[['user','Pemeriksa'],['admin','Pentadbir']]) + submit('Daftar') + '</form>');
+  } else if (page === 'audit' && isAdmin()) {
+    view.innerHTML = '<h1>Audit</h1>' + card(table(['Tarikh','Pengguna','Tindakan','Butiran'],data.audit_logs.map(a=>[esc(a.created_at),esc(userName(a.user_id)),esc(a.action),esc(a.details)])));
+  }
+}
+function inspectionTable(rows) {
+  return table(['Tarikh','Aset','Pemeriksa','Tekanan','Keadaan','Foto'],rows.map(i=>[esc(i.inspection_date),esc(assetName(i.extinguisher_id)),esc(userName(i.user_id)),esc(i.pressure_status),esc(i.physical_condition),i.photo_path?btn('photo',i.id,'Lihat'):'—']));
+}
+function reportRows() {
+  const month = document.querySelector('#month')?.value;
+  const target = document.querySelector('#reportRows');
+  if (target) target.innerHTML = inspectionTable(data.inspections.filter(i=>String(i.inspection_date).startsWith(month)));
+}
+async function change(action, tables) {
+  await runTransaction(db, async tx => {
+    const state = await tx.get(meta());
+    if (!state.exists()) throw new Error('Metadata Firebase belum disediakan.');
+    const m = {...state.data()};
+    const next = table => { const key = table + '_seq'; m[key] = Number(m[key] || 0) + 1; return m[key]; };
+    await action(tx, next);
+    const id = next('audit_logs');
+    tx.set(ref('audit_logs',id), {id,user_id:profile.id,action:tables,details:'',ip_address:'',created_at:now()});
+    delete m.revision;
+    tx.set(meta(), {...m,revision:crypto.randomUUID()}, {merge:true});
+  });
+  await load(); render(); message('Rekod berjaya disimpan.');
+}
+async function uploadPhoto(file) {
+  if (!file || !file.size) return '';
+  if (!['image/jpeg','image/png','image/webp'].includes(file.type) || file.size > 4*1024*1024) throw new Error('Foto mesti JPEG, PNG atau WebP dan tidak melebihi 4 MB.');
+  const encoded = await new Promise((resolve,reject) => { const r = new FileReader(); r.onload=()=>resolve(String(r.result).split(',')[1]); r.onerror=reject; r.readAsDataURL(file); });
+  const uid = auth.currentUser.uid, id = crypto.randomUUID(), batch = writeBatch(db);
+  const chunks = encoded.match(/.{1,450000}/g) || [];
+  const photoRef = part => doc(db,'pemadam_web_photos',uid,'parts',part);
+  chunks.forEach((part,i)=>batch.set(photoRef(id+'_'+i),{data:part}));
+  batch.set(photoRef(id),{mime:file.type,parts:chunks.length});
+  await batch.commit();
+  return 'webphoto:' + uid + ':' + id;
+}
+async function showPhoto(path) {
+  let mime, encoded = '';
+  if (path.startsWith('webphoto:')) {
+    const [,uid,id] = path.split(':');
+    const photoRef = part => doc(db,'pemadam_web_photos',uid,'parts',part);
+    const info = (await getDoc(photoRef(id))).data();
+    if (!info || info.parts > 20) throw new Error('Foto tidak tersedia.');
+    mime = info.mime;
+    for (let i=0;i<info.parts;i++) encoded += (await getDoc(photoRef(id+'_'+i))).data().data;
+  } else if (/^auth\/photo\.php\?id=[a-f0-9]{32}$/.test(path)) {
+    const id = path.split('=')[1], info = (await getDoc(ref('photos',id))).data();
+    if (!info || info.parts > 12) throw new Error('Foto tidak tersedia.');
+    mime = info.mime;
+    for (let i=0;i<info.parts;i++) encoded += (await getDoc(ref('photos',id+'_'+i))).data().data;
+  } else if (path.startsWith('uploads/inspections/')) {
+    if (!isAdmin()) throw new Error('Foto lama hanya boleh dilihat oleh pentadbir.');
+    const filename = path.split('/').pop();
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(filename));
+    const hex = [...new Uint8Array(hash)].map(b=>b.toString(16).padStart(2,'0')).join('');
+    const info = (await getDoc(ref('legacy_photos',hex))).data();
+    if (!info) throw new Error('Foto lama tidak dijumpai.');
+    mime = info.mime; encoded = info.data;
+  } else throw new Error('Format foto tidak dikenali.');
+  if (!['image/jpeg','image/png','image/webp'].includes(mime)) throw new Error('Jenis foto tidak disokong.');
+  const dialog = document.createElement('dialog');
+  const image = document.createElement('img'); image.className='preview'; image.src='data:'+mime+';base64,'+encoded;
+  const close = document.createElement('button'); close.textContent='Tutup'; close.onclick=()=>dialog.close();
+  dialog.append(image,document.createElement('br'),close); document.body.append(dialog);
+  dialog.addEventListener('close',()=>dialog.remove()); dialog.showModal();
+}
+function addYears(date, years) { return String(Number(date.slice(0,4))+years) + date.slice(4); }
+function formData(form) { return Object.fromEntries(new FormData(form).entries()); }
+async function handleForm(form) {
+  const f = formData(form);
+  if (form.id === 'login') {
+    let login = f.username.trim().toLowerCase();
+    if (!login.includes('@')) login += '@' + firebaseConfig.projectId + '.example.com';
+    await signInWithEmailAndPassword(auth,login,f.password); return;
+  }
+  if (form.id === 'asset') {
+    if (data.extinguishers.some(a=>a.serial_number.toLowerCase()===f.serial_number.trim().toLowerCase())) throw new Error('Nombor siri telah digunakan.');
+    await change(async (tx,next)=>{
+      const id = next('extinguishers'), years = Number(f.lifespan);
+      tx.set(ref('extinguishers',id),{id,serial_number:f.serial_number.trim(),location:f.location,type:f.type,manufacturer_date:f.manufacturer_date,lifespan:years,expiry_date:addYears(f.manufacturer_date,years),status:'Aktif',created_at:now()});
+    },'TAMBAH_ASET');
+  } else if (form.id === 'editAsset') {
+    await change(async (tx)=>{
+      const years = Number(f.lifespan);
+      tx.update(ref('extinguishers',f.id),{location:f.location,type:f.type,manufacturer_date:f.manufacturer_date,lifespan:years,expiry_date:addYears(f.manufacturer_date,years),status:f.status});
+    },'KEMAS_KINI_ASET');
+  } else if (form.id === 'inspection') {
+    const asset = data.extinguishers.find(a=>a.id===Number(f.extinguisher_id));
+    if (!asset || asset.status !== 'Aktif') throw new Error('Pilih aset aktif.');
+    const photo = await uploadPhoto(f.photo);
+    await change(async (tx,next)=>{
+      const id=next('inspections');
+      tx.set(ref('inspections',id),{id,extinguisher_id:asset.id,user_id:profile.id,inspection_date:f.inspection_date,pressure_status:f.pressure_status,physical_condition:f.physical_condition,pin_seal:f.pin_seal,hose_nozzle:f.hose_nozzle,label_status:f.label_status,remarks:f.remarks,photo_path:photo,created_at:now()});
+    },'REKOD_PEMERIKSAAN');
+  } else if (form.id === 'service') {
+    const ids = new FormData(form).getAll('assets').map(Number);
+    if (!ids.length || ids.length > 400) throw new Error('Pilih antara 1 hingga 400 aset.');
+    await change(async (tx,next)=>{
+      for (const asset of ids) { const id=next('service_logs'); tx.set(ref('service_logs',id),{id,extinguisher_id:asset,service_date:f.service_date,service_type:f.service_type,vendor_name:f.vendor_name,cost:Number(f.cost),next_service_date:f.next_service_date,remarks:f.remarks,created_at:now()}); }
+    },'REKOD_SERVIS');
+  } else if (form.id === 'user') {
+    const username = f.username.trim().toLowerCase();
+    if (data.users.some(u=>u.username.toLowerCase()===username)) throw new Error('ID telah digunakan.');
+    const secondary = initializeApp(firebaseConfig,'provision-'+crypto.randomUUID());
+    let uid;
+    try {
+      const result = await createUserWithEmailAndPassword(getAuth(secondary),username+'@'+firebaseConfig.projectId+'.example.com',f.password);
+      uid = result.user.uid;
+      await signOut(getAuth(secondary));
+    } finally { await deleteApp(secondary); }
+    try {
+      await change(async (tx,next)=>{
+        const id=next('users');
+        tx.set(ref('users',id),{id,username,full_name:f.full_name,role:f.role,firebase_uid:uid,firebase_email:username+'@'+firebaseConfig.projectId+'.example.com',created_at:now()});
+        tx.set(ref('access',uid),{id,username,role:f.role});
+      },'TAMBAH_PENGGUNA');
+    } catch (e) { throw new Error('Akaun Firebase Auth dicipta tetapi akses belum dipautkan. Hubungi pentadbir sistem. '+e.message); }
+  }
+}
+function editAsset(id) {
+  const a=data.extinguishers.find(x=>x.id===Number(id)); if (!a) return;
+  const view=document.querySelector('#view');
+  view.innerHTML='<h1>Edit aset</h1>'+card('<form id="editAsset"><input type="hidden" name="id" value="'+a.id+'">' +
+    field('Lokasi','location','text',a.location,'required') + field('Jenis','type','text',a.type,'required') +
+    field('Tarikh pengilangan','manufacturer_date','date',a.manufacturer_date,'required') + field('Jangka hayat','lifespan','number',a.lifespan||10,'min="1" max="100" required') +
+    select('Status','status',choices([a.status,...['Aktif','Sedang Diselenggara','Rosak / Lupus'].filter(s=>s!==a.status)])) + submit('Simpan') + '</form>');
+}
+function exportReport() {
+  const month=document.querySelector('#month').value;
+  const rows=[['Tarikh','Siri / lokasi','Pemeriksa','Tekanan','Keadaan','Catatan'],...data.inspections.filter(i=>String(i.inspection_date).startsWith(month)).map(i=>[i.inspection_date,assetName(i.extinguisher_id),userName(i.user_id),i.pressure_status,i.physical_condition,i.remarks])];
+  const csv=rows.map(row=>row.map(v=>{let s=String(v??''); if (/^[=+@\-\t\r]/.test(s)) s="'"+s; return '"'+s.replace(/"/g,'""')+'"';}).join(',')).join('\r\n');
+  const url=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));
+  const a=document.createElement('a'); a.href=url; a.download='laporan-'+month+'.csv'; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+document.addEventListener('submit',async e=>{
+  if (!(e.target instanceof HTMLFormElement)) return;
+  e.preventDefault(); const button=e.target.querySelector('[type=submit]'); if (button) button.disabled=true;
+  try { await handleForm(e.target); } catch(err) { error(err); } finally { if(button) button.disabled=false; }
+});
+document.addEventListener('change',e=>{if(e.target.id==='month') reportRows();});
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-action]'); if(!b) return;
+  const {action,id}=b.dataset;
+  try {
+    if(action==='page') { page=id; render(); }
+    else if(action==='logout') await signOut(auth);
+    else if(action==='editAsset') editAsset(id);
+    else if(action==='photo') await showPhoto(data.inspections.find(i=>i.id===Number(id)).photo_path);
+    else if(action==='export') exportReport();
+    else if(action==='deleteAsset' && confirm('Padam aset ini?')) await change(async tx=>tx.delete(ref('extinguishers',id)),'HAPUS_ASET');
+    else if(action==='deleteUser' && confirm('Tarik akses pengguna ini? Sejarah akan dikekalkan.')) {
+      const u=data.users.find(x=>x.id===Number(id));
+      if (!u || u.id===profile.id) throw new Error('Pengguna tidak sah.');
+      await change(async tx=>{tx.delete(ref('access',u.firebase_uid)); tx.update(ref('users',id),{firebase_uid:''});},'TARIK_AKSES');
+    }
+  } catch(err) { error(err); }
+});
+onAuthStateChanged(auth,async user=>{
+  profile=null; data={}; page='dashboard';
+  if (!user) return loginView();
+  try {
+    const access=await getDoc(ref('access',user.uid));
+    if(!access.exists()) throw new Error('Akaun belum diberi akses.');
+    profile=access.data();
+    if (!['admin','user'].includes(profile.role)) throw new Error('Peranan tidak sah.');
+    await load(); render();
+  } catch(e) { profile=null; await signOut(auth); error(e); }
+});

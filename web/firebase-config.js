@@ -1,0 +1,1 @@
+export const firebaseConfig = {"authDomain":"pemadam-api-b363e.firebaseapp.com","apiKey":"AIzaSyD4R0KrBN5PdO0rrZ3Ws7CPrnNbtNjbIic","projectId":"pemadam-api-b363e"};
