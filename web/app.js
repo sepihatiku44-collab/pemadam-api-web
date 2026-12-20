@@ -112,8 +112,7 @@ function render() {
     }
     view.innerHTML = '<h1>Aset</h1>' + [...groups].map(([group,items])=>card('<h2>'+esc(group)+'</h2>'+table(['Siri','Lokasi','Jenis','Luput','Status',''],items.map(a=>[esc(a.serial_number),esc(a.location),esc(a.type),esc(a.expiry_date || 'Belum diisi'),esc(a.status),isAdmin()?btn('editAsset',a.id,'Edit')+' '+btn('deleteAsset',a.id,'Padam','danger'):''])))).join('') + form;
   } else if (page === 'inspect') {
-    const options = data.extinguishers.filter(a=>a.status==='Aktif').map(a=>[a.id,assetName(a.id)]);
-    view.innerHTML = '<h1>Pemeriksaan</h1>' + card('<h2>Buat pemeriksaan</h2><p class="muted">Pilih lokasi, isi keadaan pemadam api dan tekan Simpan pemeriksaan.</p><form id="inspection">' + select('Lokasi / aset','extinguisher_id',options) + field('Tarikh','inspection_date','date',today(),'required') +
+    view.innerHTML = '<h1>Pemeriksaan</h1>' + card('<h2>Buat pemeriksaan</h2><p class="muted">Lokasi yang selesai dikunci untuk tarikh yang sama.</p><form id="inspection">' + inspectionSelect(today()) + field('Tarikh','inspection_date','date',today(),'required') +
       choiceField('Tekanan','pressure_status',[['green','Normal'],['red_low','Rendah'],['red_high','Tinggi']]) +
       choiceField('Keadaan fizikal','physical_condition',[['ok','Baik'],['damaged','Rosak'],['rust_bottom','Karat bahagian bawah']]) +
       choiceField('Pin dan seal','pin_seal',[['ok','Baik'],['broken','Rosak']]) +
@@ -127,7 +126,9 @@ function render() {
         submit('Simpan pemeriksaan') + '</form>') +
       card('<h2>Status semua lokasi hari ini</h2><div id="daily-list">'+checklist(data.extinguishers.filter(a=>a.status==='Aktif'))+'</div>');
   } else if (page === 'history') {
-    view.innerHTML = '<h1>Sejarah pemeriksaan</h1>' + card(inspectionTable(data.inspections));
+    view.innerHTML = '<h1>Sejarah pemeriksaan</h1>' + card(inspectionTable(data.inspections)) +
+      (isAdmin()?card('<h2>Reset pemeriksaan</h2><p class="muted">Buka semula lokasi untuk pemeriksaan. Rekod asal kekal dalam sejarah audit.</p>'+
+        '<label>Tarikh<input type="date" id="resetDate" value="'+today()+'"></label><div id="resetList">'+resetList(today())+'</div>'):'');
   } else if (page === 'reports') {
     view.innerHTML = '<h1>Laporan</h1>' + card('<h2>Laporan bulanan</h2><label>Bulan<input type="month" id="month" value="'+esc(today().slice(0,7))+'"></label><div id="reportRows"></div><label><input class="check" type="checkbox" id="includePhotos"> Sertakan foto dalam PDF</label><div class="row">'+btn('printReport','','Cetak / PDF','')+btn('excelReport','','Muat turun Excel')+btn('export','','CSV')+'</div>') +
       card('<h2>Jangka hayat aset</h2>'+table(['Siri','Lokasi','Tarikh luput'],data.extinguishers.map(a=>[esc(a.serial_number),esc(a.location),esc(a.expiry_date)])));
@@ -157,9 +158,53 @@ function render() {
   } else if (page === 'audit' && isAdmin()) {
     view.innerHTML = '<h1>Audit</h1>' + card(table(['Tarikh','Pengguna','Tindakan','Butiran'],data.audit_logs.map(a=>[esc(a.created_at),esc(userName(a.user_id)),esc(a.action),esc(a.details)])));
   }
+  if(page==='inspect') syncInspectionOptions().catch(error);
 }
 function checkedToday(id) {
-  return dailyStatus.has(Number(id)) || data.inspections.some(i=>Number(i.extinguisher_id)===Number(id) && String(i.inspection_date).slice(0,10)===today());
+  return dailyStatus.has(Number(id));
+}
+function inspectionSelect(date) {
+  return '<label>Lokasi / aset<select name="extinguisher_id" required><option value="">Pilih lokasi</option>'+
+    data.extinguishers.filter(a=>a.status==='Aktif').map(a=>'<option value="'+a.id+'" '+(date===today() && checkedToday(a.id)?'disabled':'')+'>'+
+      esc(assetName(a.id))+(date===today() && checkedToday(a.id)?' · Selesai':'')+'</option>').join('')+'</select></label>';
+}
+async function syncInspectionOptions() {
+  const form=document.querySelector('#inspection'); if(!form) return;
+  const date=form.elements.inspection_date.value, selectEl=form.elements.extinguisher_id;
+  if(!date) return;
+  const snapshot=await getDocs(query(collection(db,'pemadam_daily_status'),where('date','==',date)));
+  if(!form.isConnected || form.elements.inspection_date.value!==date) return;
+  const previous=selectEl.value;
+  const completed=new Set(snapshot.docs.map(d=>Number(d.data().asset_id)));
+  for(const option of selectEl.options) {
+    if(!option.value) continue;
+    const id=Number(option.value); option.disabled=completed.has(id);
+    option.textContent=assetName(id)+(option.disabled?' · Selesai':'');
+  }
+  selectEl.value=completed.has(Number(previous))?'':previous;
+  form.querySelector('[type=submit]').disabled=![...selectEl.options].some(o=>o.value && !o.disabled);
+}
+function resetList(date) {
+  const rows=data.inspections.filter(i=>i.inspection_date===date && !i.reset_at);
+  if(!rows.length) return '<p>Tiada pemeriksaan untuk tarikh ini.</p>';
+  return '<div class="reset-actions row">'+btn('resetSelected','','Reset dipilih','')+btn('resetAll','','Reset semua pada tarikh ini','danger')+'</div>'+
+    '<div class="reset-items">'+rows.map(i=>'<div class="reset-item"><label><input type="checkbox" class="check reset-check" value="'+i.id+'"> '+
+      esc(assetName(i.extinguisher_id))+' · '+esc(userName(i.user_id))+'</label>'+btn('resetOne',i.id,'Reset','secondary')+'</div>').join('')+'</div>';
+}
+async function resetInspections(ids) {
+  if(!isAdmin()) throw new Error('Akses admin diperlukan.');
+  const rows=data.inspections.filter(i=>ids.includes(i.id) && !i.reset_at);
+  if(!rows.length) throw new Error('Pilih pemeriksaan dahulu.');
+  if(!confirm('Reset '+rows.length+' pemeriksaan? Lokasi boleh diperiksa semula dan rekod asal disimpan untuk audit.')) return;
+  for(let offset=0;offset<rows.length;offset+=100) {
+  const batch=rows.slice(offset,offset+100);
+  await change(async tx=>{
+    const keys=[...new Set(batch.map(i=>i.inspection_date+'_'+i.extinguisher_id))];
+    const statuses=await Promise.all(keys.map(k=>tx.get(ref('daily_status',k))));
+    for(const i of batch) tx.update(ref('inspections',i.id),{reset_at:now(),reset_by:profile.id});
+    statuses.forEach((s,n)=>{if(s.exists() && batch.some(i=>i.id===s.data().inspection_id)) tx.delete(ref('daily_status',keys[n]));});
+  },'RESET_PEMERIKSAAN');
+  }
 }
 function dueAlerts(assets) {
   const base=new Date(today()+'T12:00:00').getTime();
@@ -194,7 +239,7 @@ function blockName(a) {
   return m ? (s.toLowerCase().includes('pekerja')?'Pekerja ':'Staff ')+m[1].toUpperCase() : 'Lokasi lain';
 }
 function statusPill(id) {
-  return issueToday(id)?'<span class="pill issue">Bermasalah</span>':checkedToday(id)?'<span class="pill done">Selesai</span>':'<span class="pill pending">Belum diperiksa</span>';
+  return issueToday(id)?'<span class="pill issue">Selesai · Bermasalah</span>':checkedToday(id)?'<span class="pill done">Selesai</span>':'<span class="pill pending">Belum diperiksa</span>';
 }
 function checklist(assets) {
   const blocks=[...new Set(assets.map(blockName))].sort(), types=[...new Set(assets.map(a=>a.type))].sort();
@@ -232,12 +277,12 @@ function refreshChecklist() {
 }
 function inspectionTable(rows) {
     const condition={ok:'Baik',damaged:'Rosak',rust_bottom:'Karat bahagian bawah'};
-    return table(['Tarikh','Aset','Pemeriksa','Tekanan','Keadaan','Foto'],rows.map(i=>[esc(i.inspection_date),esc(assetName(i.extinguisher_id)),esc(userName(i.user_id)),esc(i.pressure_status),esc(condition[i.physical_condition] || i.physical_condition),i.photo_path?btn('photo',i.id,'Lihat'):'—']));
+    return table(['Tarikh','Aset','Pemeriksa','Tekanan','Keadaan','Rekod','Foto'],rows.map(i=>[esc(i.inspection_date),esc(assetName(i.extinguisher_id)),esc(userName(i.user_id)),esc(i.pressure_status),esc(condition[i.physical_condition] || i.physical_condition),i.reset_at?'<span class="pill pending">Direset</span>':'Disimpan',i.photo_path?btn('photo',i.id,'Lihat'):'—']));
 }
 function reportRows() {
   const month = document.querySelector('#month')?.value;
   const target = document.querySelector('#reportRows');
-  if (target) target.innerHTML = inspectionTable(data.inspections.filter(i=>String(i.inspection_date).startsWith(month)));
+  if (target) target.innerHTML = inspectionTable(monthInspections());
 }
 async function change(action, tables) {
   await runTransaction(db, async tx => {
@@ -359,11 +404,14 @@ async function handleForm(form) {
   } else if (form.id === 'inspection') {
     const asset = data.extinguishers.find(a=>a.id===Number(f.extinguisher_id));
     if (!asset || asset.status !== 'Aktif') throw new Error('Pilih aset aktif.');
+    const statusRef=ref('daily_status',f.inspection_date+'_'+asset.id);
+    if((await getDoc(statusRef)).exists()) throw new Error('Lokasi ini sudah selesai pada tarikh tersebut.');
     const photo = await uploadPhoto(f.camera?.size ? f.camera : f.photo);
     await change(async (tx,next)=>{
+      if((await tx.get(statusRef)).exists()) throw new Error('Lokasi ini sudah selesai pada tarikh tersebut.');
       const id=next('inspections');
       tx.set(ref('inspections',id),{id,extinguisher_id:asset.id,user_id:profile.id,inspection_date:f.inspection_date,pressure_status:f.pressure_status,physical_condition:f.physical_condition,pin_seal:f.pin_seal,hose_nozzle:f.hose_nozzle,label_status:f.label_status,remarks:f.remarks,photo_path:photo,created_at:now()});
-        tx.set(ref('daily_status',f.inspection_date+'_'+asset.id),{date:f.inspection_date,asset_id:asset.id,inspection_id:id,issue:Boolean(inspectionIssue(f))});
+        tx.set(statusRef,{date:f.inspection_date,asset_id:asset.id,inspection_id:id,issue:Boolean(inspectionIssue(f))});
     },'REKOD_PEMERIKSAAN');
   } else if (form.id === 'service') {
     const ids = new FormData(form).getAll('assets').map(Number);
@@ -400,14 +448,14 @@ function editAsset(id) {
 }
 function exportReport() {
   const month=document.querySelector('#month').value;
-  const rows=[['Tarikh','Siri / lokasi','Pemeriksa','Tekanan','Keadaan','Catatan'],...data.inspections.filter(i=>String(i.inspection_date).startsWith(month)).map(i=>[i.inspection_date,assetName(i.extinguisher_id),userName(i.user_id),i.pressure_status,i.physical_condition,i.remarks])];
+  const rows=[['Tarikh','Siri / lokasi','Pemeriksa','Tekanan','Keadaan','Catatan'],...monthInspections().map(i=>[i.inspection_date,assetName(i.extinguisher_id),userName(i.user_id),i.pressure_status,i.physical_condition,i.remarks])];
   const csv=rows.map(row=>row.map(v=>{let s=String(v??''); if (/^[=+@\-\t\r]/.test(s)) s="'"+s; return '"'+s.replace(/"/g,'""')+'"';}).join(',')).join('\r\n');
   const url=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));
   const a=document.createElement('a'); a.href=url; a.download='laporan-'+month+'.csv'; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 function monthInspections() {
   const month=document.querySelector('#month')?.value;
-  return data.inspections.filter(i=>String(i.inspection_date).startsWith(month || ''));
+  return data.inspections.filter(i=>!i.reset_at && String(i.inspection_date).startsWith(month || ''));
 }
 function excelReport() {
   const month=document.querySelector('#month').value;
@@ -454,6 +502,8 @@ document.addEventListener('input',e=>{
   }
 });
 document.addEventListener('change',e=>{
+  if(e.target.name==='inspection_date') syncInspectionOptions().catch(error);
+  if(e.target.id==='resetDate') document.querySelector('#resetList').innerHTML=resetList(e.target.value);
   if(e.target.matches('.photo-picker input[type=file]')) {
     const picker=e.target.closest('.photo-picker'), file=e.target.files[0];
     if(file) {
@@ -502,10 +552,17 @@ document.addEventListener('click',async e=>{
   try {
     if(action==='page') { page=id; render(); }
     else if(action==='startInspect') {
+      if(checkedToday(id)) { message('Lokasi ini sudah selesai.'); return; }
       page='inspect'; render();
       const form=document.querySelector('#inspection');
       form.elements.extinguisher_id.value=id;
       form.scrollIntoView({behavior:'smooth',block:'start'});
+    }
+    else if(action==='resetOne') await resetInspections([Number(id)]);
+    else if(action==='resetSelected') await resetInspections([...document.querySelectorAll('.reset-check:checked')].map(el=>Number(el.value)));
+    else if(action==='resetAll') {
+      const date=document.querySelector('#resetDate').value;
+      await resetInspections(data.inspections.filter(i=>i.inspection_date===date && !i.reset_at).map(i=>i.id));
     }
     else if(action==='clearPhoto') {
       const picker=b.closest('.photo-picker'), image=picker.querySelector('img');
@@ -545,6 +602,7 @@ onAuthStateChanged(auth,async user=>{
         const view=document.querySelector('#view');
         const section=view?.querySelector('#daily-list');
         if(section) section.innerHTML=checklist(data.extinguishers.filter(a=>a.status==='Aktif'));
+          syncInspectionOptions().catch(error);
       }
     },error);
   } catch(e) { profile=null; await signOut(auth); error(e); }
