@@ -119,7 +119,12 @@ function render() {
       choiceField('Pin dan seal','pin_seal',[['ok','Baik'],['broken','Rosak']]) +
       choiceField('Hos dan nozel','hose_nozzle',[['ok','Baik'],['damaged','Rosak']]) +
       choiceField('Label','label_status',[['clear','Jelas'],['unclear','Tidak jelas']]) +
-        '<label>Catatan<textarea name="remarks"></textarea></label>' + field('Foto (JPEG, PNG atau WebP, maksimum 4 MB)','photo','file','','accept="image/jpeg,image/png,image/webp"') + submit('Simpan pemeriksaan') + '</form>') +
+        '<label>Catatan<textarea name="remarks"></textarea></label>' +
+        '<fieldset class="photo-picker"><legend>Foto pemeriksaan</legend><p class="muted">JPEG, PNG atau WebP · maksimum 4 MB</p>'+
+        '<label>Ambil foto dengan kamera<input type="file" name="camera" accept="image/*" capture="environment"></label>'+
+        '<label>Pilih dari galeri<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>'+
+        '<div class="photo-preview" hidden><img alt="Pratonton foto"><button type="button" class="secondary" data-action="clearPhoto">Buang pilihan</button></div></fieldset>' +
+        submit('Simpan pemeriksaan') + '</form>') +
       card('<h2>Status semua lokasi hari ini</h2><div id="daily-list">'+checklist(data.extinguishers.filter(a=>a.status==='Aktif'))+'</div>');
   } else if (page === 'history') {
     view.innerHTML = '<h1>Sejarah pemeriksaan</h1>' + card(inspectionTable(data.inspections));
@@ -250,6 +255,26 @@ async function change(action, tables) {
 }
 async function uploadPhoto(file) {
   if (!file || !file.size) return '';
+  if (!['image/jpeg','image/png','image/webp'].includes(file.type) || file.size > 4*1024*1024) {
+    const url=URL.createObjectURL(file);
+    try {
+      const image=new Image(); image.src=url; await image.decode();
+      const scale=Math.min(1,1920/Math.max(image.naturalWidth,image.naturalHeight));
+      const canvas=document.createElement('canvas');
+      canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));
+      canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
+      const ctx=canvas.getContext('2d'); ctx.fillStyle='#fff'; ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.drawImage(image,0,0,canvas.width,canvas.height);
+      let blob;
+      for(const quality of [0.88,0.72,0.55,0.4]) {
+        blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',quality));
+        if(blob && blob.size<=4*1024*1024) break;
+      }
+      if(!blob || blob.size>4*1024*1024) throw new Error('Saiz foto terlalu besar.');
+      file=new File([blob],'inspection.jpg',{type:'image/jpeg'});
+    } catch { throw new Error('Foto tidak dapat diproses. Pilih foto JPEG, PNG atau WebP.'); }
+    finally { URL.revokeObjectURL(url); }
+  }
   if (!['image/jpeg','image/png','image/webp'].includes(file.type) || file.size > 4*1024*1024) throw new Error('Foto mesti JPEG, PNG atau WebP dan tidak melebihi 4 MB.');
   const encoded = await new Promise((resolve,reject) => { const r = new FileReader(); r.onload=()=>resolve(String(r.result).split(',')[1]); r.onerror=reject; r.readAsDataURL(file); });
   const uid = auth.currentUser.uid, id = crypto.randomUUID(), batch = writeBatch(db);
@@ -334,7 +359,7 @@ async function handleForm(form) {
   } else if (form.id === 'inspection') {
     const asset = data.extinguishers.find(a=>a.id===Number(f.extinguisher_id));
     if (!asset || asset.status !== 'Aktif') throw new Error('Pilih aset aktif.');
-    const photo = await uploadPhoto(f.photo);
+    const photo = await uploadPhoto(f.camera?.size ? f.camera : f.photo);
     await change(async (tx,next)=>{
       const id=next('inspections');
       tx.set(ref('inspections',id),{id,extinguisher_id:asset.id,user_id:profile.id,inspection_date:f.inspection_date,pressure_status:f.pressure_status,physical_condition:f.physical_condition,pin_seal:f.pin_seal,hose_nozzle:f.hose_nozzle,label_status:f.label_status,remarks:f.remarks,photo_path:photo,created_at:now()});
@@ -429,6 +454,15 @@ document.addEventListener('input',e=>{
   }
 });
 document.addEventListener('change',e=>{
+  if(e.target.matches('.photo-picker input[type=file]')) {
+    const picker=e.target.closest('.photo-picker'), file=e.target.files[0];
+    if(file) {
+      picker.querySelectorAll('input[type=file]').forEach(el=>{if(el!==e.target) el.value='';});
+      const preview=picker.querySelector('.photo-preview'), image=preview.querySelector('img');
+      if(image.dataset.url) URL.revokeObjectURL(image.dataset.url);
+      image.dataset.url=URL.createObjectURL(file); image.src=image.dataset.url; preview.hidden=false;
+    }
+  }
   if(e.target.id==='month') reportRows();
   if(e.target.matches('.check-filter')) {
     checklistFilter.status=e.target.value;
@@ -472,6 +506,12 @@ document.addEventListener('click',async e=>{
       const form=document.querySelector('#inspection');
       form.elements.extinguisher_id.value=id;
       form.scrollIntoView({behavior:'smooth',block:'start'});
+    }
+    else if(action==='clearPhoto') {
+      const picker=b.closest('.photo-picker'), image=picker.querySelector('img');
+      picker.querySelectorAll('input[type=file]').forEach(el=>el.value='');
+      if(image.dataset.url) URL.revokeObjectURL(image.dataset.url);
+      image.removeAttribute('src'); delete image.dataset.url; picker.querySelector('.photo-preview').hidden=true;
     }
     else if(action==='logout') await signOut(auth);
     else if(action==='editAsset') editAsset(id);
