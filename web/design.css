@@ -141,6 +141,19 @@ header { background: #153247; border-bottom: 3px solid #22b6a5; }
 .inspection-location label { margin: 0; min-width: 0; }
 .inspection-location input, .inspection-location select,
 #inspection textarea { margin-top: 5px; }
+.expiry-picker {
+  margin: 16px 0 0;
+  padding: 12px 15px 15px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #f7fafb;
+  min-width: 0;
+}
+.expiry-picker legend { font-weight: 700; padding: 0 5px; }
+.expiry-picker p { margin: 0 0 8px; font-size: 13px; }
+.expiry-parts { display: grid; grid-template-columns: 1fr 1.5fr 1fr; gap: 10px; }
+.expiry-parts label { min-width: 0; margin: 0; font-size: 14px; }
+.expiry-parts select { margin-top: 5px; min-height: 44px; }
 #inspection .choice-field {
   margin: 0;
   padding: 12px;
@@ -173,6 +186,8 @@ header { background: #153247; border-bottom: 3px solid #22b6a5; }
 .inspection-submit .submit { min-height: 44px; padding: 10px 20px; }
 @media (max-width: 650px) {
   .inspection-location, .inspection-checks { grid-template-columns: 1fr; gap: 10px; }
+  .expiry-parts { grid-template-columns: minmax(0,.8fr) minmax(0,1.35fr) minmax(0,.9fr); gap: 6px; }
+  .expiry-parts select { padding: 8px 4px; }
   .inspection-section { padding: 15px 0; }
   .inspection-submit .submit { width: 100%; }
 }
