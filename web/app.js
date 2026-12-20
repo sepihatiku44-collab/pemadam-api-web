@@ -150,11 +150,17 @@ function checkedToday(id) {
 }
 function checklist(assets) {
   const sorted=[...assets].sort((a,b)=>String(a.location).localeCompare(String(b.location),'ms',{numeric:true}));
-  return table(['Siri','Lokasi','Jenis','Status hari ini','Tindakan'],sorted.map(a=>[
+  const desktop=table(['Siri','Lokasi','Jenis','Status hari ini','Tindakan'],sorted.map(a=>[
     esc(a.serial_number),esc(a.location),esc(a.type),
     checkedToday(a.id)?'<span class="pill done">Selesai</span>':'<span class="pill pending">Belum diperiksa</span>',
     checkedToday(a.id)?'—':btn('startInspect',a.id,'Buat pemeriksaan','')
   ]));
+  if (!sorted.length) return desktop;
+  const mobile='<ol class="mobile-checklist">'+sorted.map(a=>'<li><div class="checklist-location">'+esc(a.location)+'</div>'+
+    '<div class="checklist-meta"><span>'+esc(a.type)+'</span>'+
+    (checkedToday(a.id)?'<span class="pill done">Selesai</span>':'<span class="pill pending">Belum diperiksa</span>')+'</div>'+
+    (checkedToday(a.id)?'':btn('startInspect',a.id,'Buat pemeriksaan',''))+'</li>').join('')+'</ol>';
+  return '<div class="desktop-checklist">'+desktop+'</div>'+mobile;
 }
 function inspectionTable(rows) {
     const condition={ok:'Baik',damaged:'Rosak',rust_bottom:'Karat bahagian bawah'};
