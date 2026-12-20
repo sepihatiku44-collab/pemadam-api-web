@@ -36,7 +36,7 @@ function error(e) {
 }
 function table(headers, rows) {
   return '<div class="scroll"><table><thead><tr>' + headers.map(h => '<th>' + esc(h) + '</th>').join('') + '</tr></thead><tbody>' +
-    (rows.length ? rows.map(r => '<tr>' + r.map(c => '<td>' + c + '</td>').join('') + '</tr>').join('') : '<tr><td colspan="' + headers.length + '">Tiada rekod.</td></tr>') + '</tbody></table></div>';
+    (rows.length ? rows.map(r => '<tr>' + r.map((c,i) => '<td data-label="' + esc(headers[i] || 'Tindakan') + '">' + c + '</td>').join('') + '</tr>').join('') : '<tr><td class="empty" colspan="' + headers.length + '">Tiada rekod.</td></tr>') + '</tbody></table></div>';
 }
 async function read(table, condition) {
   const col = collection(db, 'pemadam_' + table);
