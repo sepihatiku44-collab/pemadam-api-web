@@ -76,7 +76,9 @@ function render() {
   if (!profile) return loginView();
   account.innerHTML = '<div class="row"><span>' + esc(profile.username) + '</span>' + btn('logout','','Log keluar') + '</div>';
   const allowed = pages.filter(([p]) => isAdmin() || !['service','users','audit'].includes(p));
-  root.innerHTML = '<nav aria-label="Menu utama">' + allowed.map(([p,label]) => '<button aria-current="'+(p===page?'page':'false')+'" class="' + (p===page?'active':'') + '" data-action="page" data-id="' + p + '">' + icon(p) + label + '</button>').join('') + '</nav><div id="view"></div>';
+  const current=allowed.find(([p])=>p===page) || allowed[0];
+  root.innerHTML = '<nav class="dropdown-nav" aria-label="Menu utama"><details><summary>'+icon(current[0])+'<span>'+esc(current[1])+'</span><span class="chevron" aria-hidden="true">▾</span></summary><div class="dropdown-items">' +
+    allowed.map(([p,label]) => '<button aria-current="'+(p===page?'page':'false')+'" class="' + (p===page?'active':'') + '" data-action="page" data-id="' + p + '">' + icon(p) + label + '</button>').join('') + '</div></details></nav><div id="view"></div>';
   const view = document.querySelector('#view');
   if (page === 'dashboard') {
     const active=data.extinguishers.filter(a=>a.status==='Aktif');
@@ -276,6 +278,16 @@ document.addEventListener('submit',async e=>{
   try { await handleForm(e.target); } catch(err) { error(err); } finally { if(button) button.disabled=false; }
 });
 document.addEventListener('change',e=>{if(e.target.id==='month') reportRows();});
+document.addEventListener('click',e=>{
+  const menu=document.querySelector('.dropdown-nav details');
+  if(menu?.open && !menu.contains(e.target)) menu.open=false;
+});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape') {
+    const menu=document.querySelector('.dropdown-nav details[open]');
+    if(menu) { menu.open=false; menu.querySelector('summary').focus(); }
+  }
+});
 document.addEventListener('click',async e=>{
   const b=e.target.closest('[data-action]'); if(!b) return;
   const {action,id}=b.dataset;
