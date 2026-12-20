@@ -295,16 +295,28 @@ async function purgeResetPhoto(id) {
   thumbnailCache.delete(i.id);
 }
 function dueAlerts(assets) {
-  const base=new Date(today()+'T12:00:00').getTime();
-  const days=date=>/^\d{4}-\d{2}-\d{2}$/.test(date||'')?Math.round((new Date(date+'T12:00:00').getTime()-base)/86400000):Infinity;
-  const alerts=[];
+  const current=today();
+  const boundary=monthsAhead=>{
+    const d=new Date(current+'T12:00:00');
+    const day=d.getDate();
+    d.setDate(1); d.setMonth(d.getMonth()+monthsAhead);
+    d.setDate(Math.min(day,new Date(d.getFullYear(),d.getMonth()+1,0).getDate()));
+    return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+  };
+  const limits=[boundary(3),boundary(6),boundary(9)];
+  const groups=[[],[],[],[]];
+  let unknown=0;
   for(const a of assets) {
-    const expiry=days(a.expiry_date);
-    if(expiry<=30) alerts.push([assetName(a.id),'Luput',a.expiry_date,expiry]);
+    const date=a.expiry_date;
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(date || '') || Number.isNaN(new Date(date+'T12:00:00').getTime())) { unknown++; continue; }
+    const group=date<current?0:limits.findIndex(limit=>date<=limit)+1;
+    if(date<current || group>0) groups[group].push(a);
   }
-  const unknown=assets.filter(a=>!a.expiry_date).length;
-  return card('<h2>Peringatan luput</h2><p class="muted">Dalam 30 hari atau sudah lewat.</p>'+
-    (alerts.length?table(['Aset','Jenis','Tarikh','Status'],alerts.sort((a,b)=>a[3]-b[3]).map(([a,t,d,n])=>[esc(a),esc(t),esc(d),'<span class="pill '+(n<0?'issue':'pending')+'">'+(n<0?'Lewat '+Math.abs(n)+' hari':n+' hari lagi')+'</span>'])):'<p>Tiada tarikh yang hampir tiba berdasarkan rekod tersedia.</p>')+
+  const labels=['Sudah luput','Dalam 3 bulan','Lebih 3 hingga 6 bulan','Lebih 6 hingga 9 bulan'];
+  return card('<h2>Peringatan luput</h2><p class="muted">Semakan sehingga 3, 6 dan 9 bulan ke hadapan.</p>'+
+    groups.map((rows,i)=>'<details class="expiry-alert-group" '+(i===0 && rows.length?'open':'')+'><summary>'+
+      '<span>'+labels[i]+'</span><span class="pill '+(i===0?'issue':'pending')+'">'+rows.length+' aset</span></summary>'+
+      (rows.length?table(['Lokasi / siri','Tarikh luput'],rows.sort((a,b)=>a.expiry_date.localeCompare(b.expiry_date)).map(a=>[esc(assetName(a.id)),esc(a.expiry_date)])):'<p class="muted">Tiada aset dalam tempoh ini.</p>')+'</details>').join('')+
     (unknown?'<p class="muted">'+unknown+' aset belum mempunyai tarikh luput.</p>':''));
 }
 function inspectionIssue(i) {
