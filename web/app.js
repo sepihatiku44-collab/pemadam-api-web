@@ -56,13 +56,12 @@ async function read(table, condition) {
   return snapshot.docs.map(d => ({...d.data(), id: Number(d.id)})).sort((a,b) => b.id-a.id);
 }
 async function load() {
-  const [extinguishers, inspections, service_logs, users, audit_logs] = await Promise.all([
+  const [extinguishers, inspections, users, audit_logs] = await Promise.all([
     read('extinguishers'), read('inspections', isAdmin() ? null : ['user_id',profile.id]),
-    isAdmin() ? read('service_logs') : [],
     isAdmin() ? read('users') : [],
     isAdmin() ? read('audit_logs') : []
   ]);
-  data = {extinguishers, inspections, service_logs, users, audit_logs};
+  data = {extinguishers, inspections, users, audit_logs};
 }
 function assetName(id) { const a = data.extinguishers.find(x => x.id === Number(id)); return a ? a.serial_number + ' · ' + a.location : '#' + id; }
 function userName(id) { return data.users.find(x => x.id === Number(id))?.full_name || (profile.id === Number(id) ? profile.username : '#' + id); }
@@ -72,14 +71,13 @@ function loginView() {
     field('ID atau emel','username','text','','required autocomplete="username"') +
     field('Kata laluan','password','password','','required autocomplete="current-password"') + submit('Log masuk') + '</form></section>';
 }
-const pages = [['dashboard','Ringkasan'],['assets','Aset'],['inspect','Pemeriksaan'],['history','Sejarah'],['reports','Laporan'],['service','Servis'],['users','Pengguna'],['audit','Audit'],['account','Akaun saya']];
+const pages = [['dashboard','Ringkasan'],['assets','Aset'],['inspect','Pemeriksaan'],['history','Sejarah'],['reports','Laporan'],['users','Pengguna'],['audit','Audit'],['account','Akaun saya']];
 const icons = {
   dashboard:'<path d="M3 3h8v8H3zM15 3h6v8h-6zM3 15h8v6H3zM15 15h6v6h-6z"/>',
   assets:'<path d="M4 7h16v14H4zM8 7V3h8v4M8 12h8"/>',
   inspect:'<path d="M8 4h8v4H8zM6 6H4v15h16V6h-2M8 14l3 3 5-6"/>',
   history:'<path d="M3 12a9 9 0 1 0 3-7L3 8m0-5v5h5M12 7v5l3 2"/>',
   reports:'<path d="M4 20V4m0 16h17M8 16v-5m5 5V7m5 9v-8"/>',
-  service:'<path d="M14 6a5 5 0 0 0-6 6L3 18l3 3 6-6a5 5 0 0 0 6-6l-3 3-3-3z"/>',
   users:'<path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m6-10a4 4 0 1 0 0-8 4 4 0 0 0 0 8m8 3a4 4 0 0 1 4 4v3"/>',
   audit:'<path d="M12 3l8 3v6c0 5-4 8-8 10-4-2-8-5-8-10V6zM9 12l2 2 4-5"/>',
   account:'<path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m6-10a4 4 0 1 0 0-8 4 4 0 0 0 0 8"/>'
@@ -88,7 +86,7 @@ function icon(name) { return '<svg class="nav-icon" aria-hidden="true" viewBox="
 function render() {
   if (!profile) return loginView();
   account.innerHTML = '<div class="row"><span>' + esc(profile.username) + '</span>' + btn('logout','','Log keluar') + '</div>';
-  const allowed = pages.filter(([p]) => isAdmin() || !['service','users','audit'].includes(p));
+  const allowed = pages.filter(([p]) => isAdmin() || !['users','audit'].includes(p));
   const current=allowed.find(([p])=>p===page) || allowed[0];
   const sidebar='<nav class="sidebar-nav" aria-label="Navigasi desktop"><div class="sidebar-title">MENU UTAMA</div>'+
     allowed.map(([p,label])=>'<button aria-current="'+(p===page?'page':'false')+'" class="'+(p===page?'active':'')+'" data-action="page" data-id="'+p+'">'+icon(p)+esc(label)+'</button>').join('')+'</nav>';
@@ -136,12 +134,6 @@ function render() {
     view.innerHTML = '<h1>Laporan</h1>' + card('<h2>Laporan bulanan</h2><label>Bulan<input type="month" id="month" value="'+esc(today().slice(0,7))+'"></label><div id="reportRows"></div><label><input class="check" type="checkbox" id="includePhotos"> Sertakan foto dalam PDF</label><div class="row">'+btn('printReport','','Cetak / PDF','')+btn('excelReport','','Muat turun Excel')+btn('export','','CSV')+'</div>') +
       card('<h2>Jangka hayat aset</h2>'+table(['Siri','Lokasi','Tarikh luput'],data.extinguishers.map(a=>[esc(a.serial_number),esc(a.location),esc(a.expiry_date)])));
     reportRows();
-  } else if (page === 'service' && isAdmin()) {
-    view.innerHTML = '<h1>Servis</h1>' + card('<form id="service"><label>Aset (pilih satu atau lebih)<select name="assets" multiple required size="6">' + data.extinguishers.map(a=>'<option value="'+a.id+'">'+esc(assetName(a.id))+'</option>').join('') + '</select></label>' +
-      field('Tarikh servis','service_date','date',today(),'required') + select('Jenis servis','service_type',choices(['Servis Tahunan','Isian Semula (Refill)','Ujian Hidrostatik','Tukar Alat Ganti','Pembelian Alat Moden','Lain-lain'])) +
-      field('Vendor','vendor_name') + field('Kos (RM)','cost','number','0','min="0" step="0.01"') + field('Servis seterusnya','next_service_date','date') +
-      '<label>Catatan<textarea name="remarks"></textarea></label>' + submit('Simpan servis') + '</form>') +
-      card(table(['Aset','Tarikh','Jenis','Vendor','Kos'],data.service_logs.map(s=>[esc(assetName(s.extinguisher_id)),esc(s.service_date),esc(s.service_type),esc(s.vendor_name),esc(s.cost)])));
   } else if (page === 'users' && isAdmin()) {
     view.innerHTML = '<h1>Pengguna</h1>' + card(table(['Nama','ID','Peranan',''],data.users.map(u=>[esc(u.full_name),esc(u.username),esc(u.role),u.id!==profile.id && u.firebase_uid?btn('deleteUser',u.id,'Tarik akses','danger'):'']))) +
       card('<h2>Daftar pengguna</h2><p class="muted">ID digunakan untuk log masuk. Kata laluan minimum 6 aksara.</p><form id="user">' +
@@ -260,14 +252,9 @@ function dueAlerts(assets) {
   for(const a of assets) {
     const expiry=days(a.expiry_date);
     if(expiry<=30) alerts.push([assetName(a.id),'Luput',a.expiry_date,expiry]);
-    if(isAdmin()) {
-      const latest=data.service_logs.filter(s=>Number(s.extinguisher_id)===a.id).sort((x,y)=>String(y.service_date).localeCompare(String(x.service_date)))[0];
-      const due=days(latest?.next_service_date);
-      if(due<=30) alerts.push([assetName(a.id),'Servis',latest.next_service_date,due]);
-    }
   }
   const unknown=assets.filter(a=>!a.expiry_date).length;
-  return card('<h2>Peringatan luput dan servis</h2><p class="muted">Dalam 30 hari atau sudah lewat.</p>'+
+  return card('<h2>Peringatan luput</h2><p class="muted">Dalam 30 hari atau sudah lewat.</p>'+
     (alerts.length?table(['Aset','Jenis','Tarikh','Status'],alerts.sort((a,b)=>a[3]-b[3]).map(([a,t,d,n])=>[esc(a),esc(t),esc(d),'<span class="pill '+(n<0?'issue':'pending')+'">'+(n<0?'Lewat '+Math.abs(n)+' hari':n+' hari lagi')+'</span>'])):'<p>Tiada tarikh yang hampir tiba berdasarkan rekod tersedia.</p>')+
     (unknown?'<p class="muted">'+unknown+' aset belum mempunyai tarikh luput.</p>':''));
 }
@@ -489,12 +476,6 @@ async function handleForm(form) {
         tx.set(ref('inspections',id),{id,extinguisher_id:asset.id,user_id:profile.id,inspection_date:f.inspection_date,pressure_status:f.pressure_status,physical_condition:f.physical_condition,pin_seal:f.pin_seal,hose_nozzle:f.hose_nozzle,label_status:f.label_status,remarks:f.remarks,photo_path:photo,photo_uploaded_at:photo?now():'',created_at:now()});
         tx.set(statusRef,{date:f.inspection_date,asset_id:asset.id,inspection_id:id,issue:Boolean(inspectionIssue(f))});
     },'REKOD_PEMERIKSAAN');
-  } else if (form.id === 'service') {
-    const ids = new FormData(form).getAll('assets').map(Number);
-    if (!ids.length || ids.length > 400) throw new Error('Pilih antara 1 hingga 400 aset.');
-    await change(async (tx,next)=>{
-      for (const asset of ids) { const id=next('service_logs'); tx.set(ref('service_logs',id),{id,extinguisher_id:asset,service_date:f.service_date,service_type:f.service_type,vendor_name:f.vendor_name,cost:Number(f.cost),next_service_date:f.next_service_date,remarks:f.remarks,created_at:now()}); }
-    },'REKOD_SERVIS');
   } else if (form.id === 'user') {
     const username = f.username.trim().toLowerCase();
     if (data.users.some(u=>u.username.toLowerCase()===username)) throw new Error('ID telah digunakan.');
@@ -688,3 +669,4 @@ onAuthStateChanged(auth,async user=>{
     },error);
   } catch(e) { profile=null; await signOut(auth); error(e); }
 });
+
