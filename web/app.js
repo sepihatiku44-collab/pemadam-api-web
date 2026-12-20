@@ -68,7 +68,9 @@ function render() {
   root.innerHTML = '<nav>' + allowed.map(([p,label]) => '<button class="' + (p===page?'active':'') + '" data-action="page" data-id="' + p + '">' + label + '</button>').join('') + '</nav><div id="view"></div>';
   const view = document.querySelector('#view');
   if (page === 'dashboard') {
-    view.innerHTML = '<h1>Ringkasan</h1><div class="grid">' + [['Jumlah aset',data.extinguishers.length],['Aset aktif',data.extinguishers.filter(x=>x.status==='Aktif').length],['Pemeriksaan',data.inspections.length]].map(([t,n])=>card('<div class="muted">'+t+'</div><div class="metric">'+n+'</div>')).join('') + '</div>' + card('<h2>Pemeriksaan terkini</h2>'+inspectionTable(data.inspections.slice(0,10)));
+    const active=data.extinguishers.filter(a=>a.status==='Aktif');
+    const done=active.filter(a=>checkedToday(a.id));
+    view.innerHTML = '<h1>Ringkasan</h1><div class="grid">' + [['Jumlah aset',data.extinguishers.length],['Aset aktif',active.length],['Diperiksa hari ini',done.length+' / '+active.length]].map(([t,n])=>card('<div class="muted">'+t+'</div><div class="metric">'+n+'</div>')).join('') + '</div>' + card('<h2>Senarai semakan hari ini</h2>'+checklist(active)) + card('<h2>Pemeriksaan terkini</h2>'+inspectionTable(data.inspections.slice(0,10)));
   } else if (page === 'assets') {
     const form = isAdmin() ? card('<h2>Daftar aset</h2><form id="asset">' + field('Nombor siri','serial_number','text','','required') + field('Lokasi','location','text','','required') + select('Jenis','type',choices(['ABC Powder','CO2','Foam','Water'])) + field('Tarikh pengilangan','manufacturer_date','date',today(),'required') + field('Jangka hayat (tahun)','lifespan','number','10','min="1" max="100" required') + submit('Simpan aset') + '</form>') : '';
     const groups = new Map();
@@ -82,7 +84,7 @@ function render() {
     view.innerHTML = '<h1>Aset</h1>' + [...groups].map(([group,items])=>card('<h2>'+esc(group)+'</h2>'+table(['Siri','Lokasi','Jenis','Luput','Status',''],items.map(a=>[esc(a.serial_number),esc(a.location),esc(a.type),esc(a.expiry_date || 'Belum diisi'),esc(a.status),isAdmin()?btn('editAsset',a.id,'Edit')+' '+btn('deleteAsset',a.id,'Padam','danger'):''])))).join('') + form;
   } else if (page === 'inspect') {
     const options = data.extinguishers.filter(a=>a.status==='Aktif').map(a=>[a.id,assetName(a.id)]);
-    view.innerHTML = '<h1>Rekod pemeriksaan</h1>' + card('<form id="inspection">' + select('Aset','extinguisher_id',options) + field('Tarikh','inspection_date','date',today(),'required') +
+    view.innerHTML = '<h1>Rekod pemeriksaan</h1>' + card('<h2>Senarai semakan hari ini</h2>'+checklist(data.extinguishers.filter(a=>a.status==='Aktif'))) + card('<form id="inspection">' + select('Aset','extinguisher_id',options) + field('Tarikh','inspection_date','date',today(),'required') +
       select('Tekanan','pressure_status',[['green','Normal'],['red_low','Rendah'],['red_high','Tinggi']]) +
       select('Keadaan fizikal','physical_condition',[['ok','Baik'],['damaged','Rosak']]) +
       select('Pin dan seal','pin_seal',[['ok','Baik'],['broken','Rosak']]) +
@@ -110,6 +112,16 @@ function render() {
   } else if (page === 'audit' && isAdmin()) {
     view.innerHTML = '<h1>Audit</h1>' + card(table(['Tarikh','Pengguna','Tindakan','Butiran'],data.audit_logs.map(a=>[esc(a.created_at),esc(userName(a.user_id)),esc(a.action),esc(a.details)])));
   }
+}
+function checkedToday(id) {
+  return data.inspections.some(i=>Number(i.extinguisher_id)===Number(id) && String(i.inspection_date).slice(0,10)===today());
+}
+function checklist(assets) {
+  const sorted=[...assets].sort((a,b)=>String(a.location).localeCompare(String(b.location),'ms',{numeric:true}));
+  return table(['Siri','Lokasi','Jenis','Status hari ini'],sorted.map(a=>[
+    esc(a.serial_number),esc(a.location),esc(a.type),
+    checkedToday(a.id)?'<span class="pill done">Selesai</span>':'<span class="pill pending">Belum diperiksa</span>'
+  ]));
 }
 function inspectionTable(rows) {
   return table(['Tarikh','Aset','Pemeriksa','Tekanan','Keadaan','Foto'],rows.map(i=>[esc(i.inspection_date),esc(assetName(i.extinguisher_id)),esc(userName(i.user_id)),esc(i.pressure_status),esc(i.physical_condition),i.photo_path?btn('photo',i.id,'Lihat'):'—']));
