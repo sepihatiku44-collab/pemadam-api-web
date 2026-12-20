@@ -71,7 +71,15 @@ function render() {
     view.innerHTML = '<h1>Ringkasan</h1><div class="grid">' + [['Jumlah aset',data.extinguishers.length],['Aset aktif',data.extinguishers.filter(x=>x.status==='Aktif').length],['Pemeriksaan',data.inspections.length]].map(([t,n])=>card('<div class="muted">'+t+'</div><div class="metric">'+n+'</div>')).join('') + '</div>' + card('<h2>Pemeriksaan terkini</h2>'+inspectionTable(data.inspections.slice(0,10)));
   } else if (page === 'assets') {
     const form = isAdmin() ? card('<h2>Daftar aset</h2><form id="asset">' + field('Nombor siri','serial_number','text','','required') + field('Lokasi','location','text','','required') + select('Jenis','type',choices(['ABC Powder','CO2','Foam','Water'])) + field('Tarikh pengilangan','manufacturer_date','date',today(),'required') + field('Jangka hayat (tahun)','lifespan','number','10','min="1" max="100" required') + submit('Simpan aset') + '</form>') : '';
-    view.innerHTML = '<h1>Aset</h1>' + card(table(['Siri','Lokasi','Jenis','Luput','Status',''],data.extinguishers.map(a=>[esc(a.serial_number),esc(a.location),esc(a.type),esc(a.expiry_date),esc(a.status),isAdmin()?btn('editAsset',a.id,'Edit')+' '+btn('deleteAsset',a.id,'Padam','danger'):'']))) + form;
+    const groups = new Map();
+    const sorted = [...data.extinguishers].sort((a,b)=>String(a.location).localeCompare(String(b.location),'ms',{numeric:true}));
+    for (const a of sorted) {
+      const m=String(a.location).match(/^Perumahan (Pekerja|Staff) ([A-Z])\d/i);
+      const group=m ? 'Perumahan '+m[1]+' · Blok '+m[2].toUpperCase() : 'Lokasi lain';
+      if (!groups.has(group)) groups.set(group,[]);
+      groups.get(group).push(a);
+    }
+    view.innerHTML = '<h1>Aset</h1>' + [...groups].map(([group,items])=>card('<h2>'+esc(group)+'</h2>'+table(['Siri','Lokasi','Jenis','Luput','Status',''],items.map(a=>[esc(a.serial_number),esc(a.location),esc(a.type),esc(a.expiry_date || 'Belum diisi'),esc(a.status),isAdmin()?btn('editAsset',a.id,'Edit')+' '+btn('deleteAsset',a.id,'Padam','danger'):''])))).join('') + form;
   } else if (page === 'inspect') {
     const options = data.extinguishers.filter(a=>a.status==='Aktif').map(a=>[a.id,assetName(a.id)]);
     view.innerHTML = '<h1>Rekod pemeriksaan</h1>' + card('<form id="inspection">' + select('Aset','extinguisher_id',options) + field('Tarikh','inspection_date','date',today(),'required') +
