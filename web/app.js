@@ -585,7 +585,14 @@ async function printReport() {
   const month=document.querySelector('#month').value, photos=document.querySelector('#includePhotos').checked;
   document.querySelector('#print-report')?.remove();
   const report=document.createElement('section'); report.id='print-report';
-  report.innerHTML='<h1>Laporan pemeriksaan · '+esc(month)+'</h1>';
+  const assets=[...data.extinguishers].sort((a,b)=>String(a.location).localeCompare(String(b.location),'ms',{numeric:true}));
+  report.innerHTML='<h1>Laporan pemeriksaan · '+esc(month)+'</h1>'+
+    '<section class="print-lifespan"><h2>Jangka hayat aset</h2><table><thead><tr>'+
+    ['Lokasi','Tahun pembuatan tong','Tarikh luput','Jangka hayat'].map(h=>'<th scope="col">'+esc(h)+'</th>').join('')+
+    '</tr></thead><tbody>'+assets.map(a=>'<tr>'+
+      [a.location,assetManufactureYear(a) || 'Belum diisi',a.expiry_date || 'Belum diisi',a.lifespan ? a.lifespan+' tahun' : 'Belum diisi']
+        .map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+
+    '</tbody></table></section><h2>Rekod pemeriksaan</h2>';
   for(const i of monthInspections()) {
     const item=document.createElement('article');
     item.innerHTML='<h2>'+esc(assetName(i.extinguisher_id))+'</h2><p>'+esc(i.inspection_date)+' · '+esc(userName(i.user_id))+'</p>'+
