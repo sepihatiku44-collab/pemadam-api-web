@@ -1,13 +1,13 @@
 import { initializeApp, deleteApp } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, createUserWithEmailAndPassword } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
-import { getFirestore, collection, doc, getDoc, getDocs, query, where, runTransaction, writeBatch, setDoc } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
+import { getFirestore, collection, doc, getDoc, getDocs, query, where, runTransaction, writeBatch, setDoc, onSnapshot } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import { firebaseConfig } from './firebase-config.js';
 
 const firebase = initializeApp(firebaseConfig);
 const auth = getAuth(firebase), db = getFirestore(firebase);
 const root = document.querySelector('#app'), account = document.querySelector('#account');
 const notice = document.querySelector('#notice');
-let profile = null, data = {}, page = 'dashboard', noticeTimer;
+let profile = null, data = {}, page = 'dashboard', noticeTimer, dailyStatus = new Set(), stopStatus;
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today = () => { const d=new Date(); return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-'); };
 const now = () => new Date().toISOString();
@@ -126,13 +126,14 @@ function render() {
   }
 }
 function checkedToday(id) {
-  return data.inspections.some(i=>Number(i.extinguisher_id)===Number(id) && String(i.inspection_date).slice(0,10)===today());
+  return dailyStatus.has(Number(id)) || data.inspections.some(i=>Number(i.extinguisher_id)===Number(id) && String(i.inspection_date).slice(0,10)===today());
 }
 function checklist(assets) {
   const sorted=[...assets].sort((a,b)=>String(a.location).localeCompare(String(b.location),'ms',{numeric:true}));
-  return table(['Siri','Lokasi','Jenis','Status hari ini'],sorted.map(a=>[
+  return table(['Siri','Lokasi','Jenis','Status hari ini','Tindakan'],sorted.map(a=>[
     esc(a.serial_number),esc(a.location),esc(a.type),
-    checkedToday(a.id)?'<span class="pill done">Selesai</span>':'<span class="pill pending">Belum diperiksa</span>'
+    checkedToday(a.id)?'<span class="pill done">Selesai</span>':'<span class="pill pending">Belum diperiksa</span>',
+    checkedToday(a.id)?'—':btn('startInspect',a.id,'Buat pemeriksaan','')
   ]));
 }
 function inspectionTable(rows) {
@@ -226,6 +227,7 @@ async function handleForm(form) {
     await change(async (tx,next)=>{
       const id=next('inspections');
       tx.set(ref('inspections',id),{id,extinguisher_id:asset.id,user_id:profile.id,inspection_date:f.inspection_date,pressure_status:f.pressure_status,physical_condition:f.physical_condition,pin_seal:f.pin_seal,hose_nozzle:f.hose_nozzle,label_status:f.label_status,remarks:f.remarks,photo_path:photo,created_at:now()});
+      tx.set(ref('daily_status',f.inspection_date+'_'+asset.id),{date:f.inspection_date,asset_id:asset.id,inspection_id:id});
     },'REKOD_PEMERIKSAAN');
   } else if (form.id === 'service') {
     const ids = new FormData(form).getAll('assets').map(Number);
@@ -278,6 +280,12 @@ document.addEventListener('click',async e=>{
   const {action,id}=b.dataset;
   try {
     if(action==='page') { page=id; render(); }
+    else if(action==='startInspect') {
+      page='inspect'; render();
+      const form=document.querySelector('#inspection');
+      form.elements.extinguisher_id.value=id;
+      form.scrollIntoView({behavior:'smooth',block:'start'});
+    }
     else if(action==='logout') await signOut(auth);
     else if(action==='editAsset') editAsset(id);
     else if(action==='photo') await showPhoto(data.inspections.find(i=>i.id===Number(id)).photo_path);
@@ -291,7 +299,8 @@ document.addEventListener('click',async e=>{
   } catch(err) { error(err); }
 });
 onAuthStateChanged(auth,async user=>{
-  profile=null; data={}; page='dashboard';
+  if(stopStatus) stopStatus();
+  profile=null; data={}; dailyStatus=new Set(); page='dashboard';
   if (!user) return loginView();
   try {
     const access=await getDoc(ref('access',user.uid));
@@ -299,5 +308,14 @@ onAuthStateChanged(auth,async user=>{
     profile=access.data();
     if (!['admin','user'].includes(profile.role)) throw new Error('Peranan tidak sah.');
     await load(); render();
+    stopStatus=onSnapshot(query(collection(db,'pemadam_daily_status'),where('date','==',today())),snapshot=>{
+      dailyStatus=new Set(snapshot.docs.map(d=>Number(d.data().asset_id)));
+      if(page==='dashboard') render();
+      else if(page==='inspect') {
+        const view=document.querySelector('#view');
+        const section=view?.querySelector('.card');
+        if(section) section.innerHTML='<h2>Senarai semakan hari ini</h2>'+checklist(data.extinguishers.filter(a=>a.status==='Aktif'));
+      }
+    },error);
   } catch(e) { profile=null; await signOut(auth); error(e); }
 });
