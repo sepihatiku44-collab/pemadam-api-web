@@ -126,8 +126,7 @@ function render() {
         '<label>Ambil foto dengan kamera<input type="file" name="camera" accept="image/*" capture="environment"></label>'+
         '<label>Pilih dari galeri<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>'+
         '<div class="photo-preview" hidden><img alt="Pratonton foto"><button type="button" class="secondary" data-action="clearPhoto">Buang pilihan</button></div></fieldset></section>' +
-        '<div class="inspection-submit">' + submit('Simpan pemeriksaan') + '</div></form>') +
-      card('<h2>Status semua lokasi hari ini</h2><div id="daily-list">'+checklist(data.extinguishers.filter(a=>a.status==='Aktif'))+'</div>');
+        '<div class="inspection-submit">' + submit('Simpan pemeriksaan') + '</div></form>');
   } else if (page === 'history') {
     view.innerHTML = '<h1>Sejarah pemeriksaan</h1>' + card(inspectionTable(data.inspections.filter(i=>!i.reset_at))) +
       (isAdmin()?card('<h2>Reset pemeriksaan</h2><p class="muted">Buka semula lokasi untuk pemeriksaan. Rekod asal kekal dalam sejarah audit.</p>'+
@@ -662,11 +661,7 @@ onAuthStateChanged(auth,async user=>{
       dailyIssues=new Set(snapshot.docs.filter(d=>d.data().issue===true).map(d=>Number(d.data().asset_id)));
       if(page==='dashboard') render();
       else if(page==='inspect') {
-        const view=document.querySelector('#view');
-        const section=view?.querySelector('#daily-list');
-        if(section) section.innerHTML=checklist(data.extinguishers.filter(a=>a.status==='Aktif'));
-          hydrateThumbnails();
-          syncInspectionOptions().catch(error);
+        syncInspectionOptions().catch(error);
       }
     },error);
   } catch(e) { profile=null; await signOut(auth); error(e); }
