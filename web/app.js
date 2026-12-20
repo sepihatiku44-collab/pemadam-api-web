@@ -54,6 +54,20 @@ function fillExpiry(form, value) {
   form.elements.expiry_day.value=match?.[3] || '';
   updateExpiryDays(form);
 }
+function manufacturePicker() {
+  const year=new Date().getFullYear();
+  const options=Array.from({length:61},(_,i)=>[String(year-i),String(year-i)]);
+  return '<label class="manufacture-picker">Tahun pembuatan tong<select name="manufacture_year" required><option value="">Pilih tahun</option>'+
+    options.map(([v,t])=>'<option value="'+v+'">'+t+'</option>').join('')+'</select></label>';
+}
+function fillManufacture(form, asset) {
+  const selectEl=form.elements.manufacture_year;
+  const previous=data.inspections.filter(i=>i.extinguisher_id===asset?.id && !i.reset_at && i.manufacture_year)
+    .sort((a,b)=>b.id-a.id)[0]?.manufacture_year;
+  const year=String(previous || asset?.manufacturer_date?.slice(0,4) || '');
+  if(/^\d{4}$/.test(year) && ![...selectEl.options].some(o=>o.value===year)) selectEl.add(new Option(year,year));
+  selectEl.value=year;
+}
 const submit = text => '<button class="submit" type="submit">' + esc(text) + '</button>';
 const card = html => '<section class="card">' + html + '</section>';
 const btn = (action, id, label, cls='secondary') => '<button class="' + cls + '" data-action="' + action + '" data-id="' + esc(id) + '">' + esc(label) + '</button>';
@@ -139,7 +153,7 @@ function render() {
     view.innerHTML = '<h1>Aset</h1>' + [...groups].map(([group,items])=>card('<h2>'+esc(group)+'</h2>'+table(['Siri','Lokasi','Jenis','Luput','Status',''],items.map(a=>[esc(a.serial_number),esc(a.location),esc(a.type),esc(a.expiry_date || 'Belum diisi'),esc(a.status),isAdmin()?btn('editAsset',a.id,'Edit')+' '+btn('deleteAsset',a.id,'Padam','danger'):''])))).join('') + form;
   } else if (page === 'inspect') {
     view.innerHTML = '<h1>Pemeriksaan</h1>' + card('<div class="inspection-heading"><span class="inspection-kicker">BORANG SEMAKAN</span><h2>Buat pemeriksaan</h2><p class="muted">Lokasi yang selesai dikunci untuk tarikh yang sama.</p></div><form id="inspection">' +
-      '<section class="inspection-section"><h3><span>1</span> Maklumat lokasi</h3><div class="inspection-location">' + inspectionSelect(today()) + field('Tarikh','inspection_date','date',today(),'required') + '</div>' + expiryPicker() + '</section>' +
+      '<section class="inspection-section"><h3><span>1</span> Maklumat lokasi</h3><div class="inspection-location">' + inspectionSelect(today()) + field('Tarikh pemeriksaan','inspection_date','date',today(),'required') + manufacturePicker() + '</div>' + expiryPicker() + '</section>' +
       '<section class="inspection-section"><h3><span>2</span> Keadaan pemadam api</h3><div class="inspection-checks">' +
       choiceField('Tekanan','pressure_status',[['green','Normal'],['red_low','Rendah'],['red_high','Tinggi']]) +
       choiceField('Keadaan fizikal','physical_condition',[['ok','Baik'],['damaged','Rosak'],['rust_bottom','Karat bahagian bawah']]) +
@@ -366,7 +380,7 @@ function refreshChecklist() {
 }
 function inspectionTable(rows) {
     const condition={ok:'Baik',damaged:'Rosak',rust_bottom:'Karat bahagian bawah'};
-    return table(['Tarikh','Aset','Pemeriksa','Tekanan','Keadaan','Rekod','Foto'],rows.filter(i=>!i.reset_at).map(i=>[esc(i.inspection_date),esc(assetName(i.extinguisher_id)),esc(userName(i.user_id)),esc(i.pressure_status),esc(condition[i.physical_condition] || i.physical_condition),'Disimpan',i.photo_path?btn('photo',i.id,'Lihat'):'—']));
+    return table(['Tarikh','Aset','Pemeriksa','Tahun pembuatan','Tekanan','Keadaan','Rekod','Foto'],rows.filter(i=>!i.reset_at).map(i=>[esc(i.inspection_date),esc(assetName(i.extinguisher_id)),esc(userName(i.user_id)),esc(i.manufacture_year || '—'),esc(i.pressure_status),esc(condition[i.physical_condition] || i.physical_condition),'Disimpan',i.photo_path?btn('photo',i.id,'Lihat'):'—']));
 }
 function reportRows() {
   const month = document.querySelector('#month')?.value;
@@ -493,6 +507,8 @@ async function handleForm(form) {
   } else if (form.id === 'inspection') {
     const asset = data.extinguishers.find(a=>a.id===Number(f.extinguisher_id));
     if (!asset || asset.status !== 'Aktif') throw new Error('Pilih aset aktif.');
+    const manufactureYear=Number(f.manufacture_year);
+    if(!Number.isInteger(manufactureYear) || manufactureYear<1900 || manufactureYear>new Date().getFullYear()) throw new Error('Tahun pembuatan tidak sah.');
     const expiry=[f.expiry_year,f.expiry_month,f.expiry_day].join('-');
     const parsed=new Date(expiry+'T12:00:00');
     if(!f.expiry_year || !f.expiry_month || !f.expiry_day || Number.isNaN(parsed.getTime()) ||
@@ -504,7 +520,7 @@ async function handleForm(form) {
       if((await tx.get(statusRef)).exists()) throw new Error('Lokasi ini sudah selesai pada tarikh tersebut.');
       const id=next('inspections');
         if(expiry!==asset.expiry_date) tx.update(ref('extinguishers',asset.id),{expiry_date:expiry});
-        tx.set(ref('inspections',id),{id,extinguisher_id:asset.id,user_id:profile.id,inspection_date:f.inspection_date,expiry_date:expiry,pressure_status:f.pressure_status,physical_condition:f.physical_condition,pin_seal:f.pin_seal,hose_nozzle:f.hose_nozzle,label_status:f.label_status,remarks:f.remarks,photo_path:photo,photo_uploaded_at:photo?now():'',created_at:now()});
+        tx.set(ref('inspections',id),{id,extinguisher_id:asset.id,user_id:profile.id,inspection_date:f.inspection_date,manufacture_year:manufactureYear,expiry_date:expiry,pressure_status:f.pressure_status,physical_condition:f.physical_condition,pin_seal:f.pin_seal,hose_nozzle:f.hose_nozzle,label_status:f.label_status,remarks:f.remarks,photo_path:photo,photo_uploaded_at:photo?now():'',created_at:now()});
         tx.set(statusRef,{date:f.inspection_date,asset_id:asset.id,inspection_id:id,issue:Boolean(inspectionIssue(f))});
     },'REKOD_PEMERIKSAAN');
   } else if (form.id === 'user') {
@@ -536,7 +552,7 @@ function editAsset(id) {
 }
 function exportReport() {
   const month=document.querySelector('#month').value;
-  const rows=[['Tarikh','Siri / lokasi','Pemeriksa','Tekanan','Keadaan','Catatan'],...monthInspections().map(i=>[i.inspection_date,assetName(i.extinguisher_id),userName(i.user_id),i.pressure_status,i.physical_condition,i.remarks])];
+  const rows=[['Tarikh','Siri / lokasi','Pemeriksa','Tahun pembuatan','Tarikh luput','Tekanan','Keadaan','Catatan'],...monthInspections().map(i=>[i.inspection_date,assetName(i.extinguisher_id),userName(i.user_id),i.manufacture_year,i.expiry_date,i.pressure_status,i.physical_condition,i.remarks])];
   const csv=rows.map(row=>row.map(v=>{let s=String(v??''); if (/^[=+@\-\t\r]/.test(s)) s="'"+s; return '"'+s.replace(/"/g,'""')+'"';}).join(',')).join('\r\n');
   const url=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));
   const a=document.createElement('a'); a.href=url; a.download='laporan-'+month+'.csv'; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -547,8 +563,8 @@ function monthInspections() {
 }
 function excelReport() {
   const month=document.querySelector('#month').value;
-  const rows=[['Tarikh','Lokasi / siri','Pemeriksa','Tekanan','Keadaan fizikal','Pin','Hos','Label','Catatan'],
-    ...monthInspections().map(i=>[i.inspection_date,assetName(i.extinguisher_id),userName(i.user_id),i.pressure_status,i.physical_condition,i.pin_seal,i.hose_nozzle,i.label_status,i.remarks])];
+  const rows=[['Tarikh','Lokasi / siri','Pemeriksa','Tahun pembuatan','Tarikh luput','Tekanan','Keadaan fizikal','Pin','Hos','Label','Catatan'],
+    ...monthInspections().map(i=>[i.inspection_date,assetName(i.extinguisher_id),userName(i.user_id),i.manufacture_year,i.expiry_date,i.pressure_status,i.physical_condition,i.pin_seal,i.hose_nozzle,i.label_status,i.remarks])];
   const xml='<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?>'+
     '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="Laporan"><Table>'+
     rows.map(row=>'<Row>'+row.map(v=>'<Cell><Data ss:Type="String">'+esc(String(v??'').replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g,''))+'</Data></Cell>').join('')+'</Row>').join('')+
@@ -564,6 +580,7 @@ async function printReport() {
   for(const i of monthInspections()) {
     const item=document.createElement('article');
     item.innerHTML='<h2>'+esc(assetName(i.extinguisher_id))+'</h2><p>'+esc(i.inspection_date)+' · '+esc(userName(i.user_id))+'</p>'+
+      '<p>Tahun pembuatan: '+esc(i.manufacture_year || '—')+' · Tarikh luput: '+esc(i.expiry_date || '—')+'</p>'+
       '<p>Tekanan: '+esc(i.pressure_status)+' · Fizikal: '+esc(i.physical_condition)+' · Pin: '+esc(i.pin_seal)+' · Hos: '+esc(i.hose_nozzle)+' · Label: '+esc(i.label_status)+'</p><p>'+esc(i.remarks)+'</p>';
     if(photos && i.photo_path) {
       try {
@@ -593,7 +610,11 @@ document.addEventListener('change',e=>{
   if(e.target.name==='inspection_date') syncInspectionOptions().catch(error);
   if(e.target.name==='extinguisher_id') {
     const form=e.target.closest('#inspection');
-    if(form) fillExpiry(form,data.extinguishers.find(a=>a.id===Number(e.target.value))?.expiry_date);
+    if(form) {
+      const asset=data.extinguishers.find(a=>a.id===Number(e.target.value));
+      fillExpiry(form,asset?.expiry_date);
+      fillManufacture(form,asset);
+    }
   }
   if(['expiry_day','expiry_month','expiry_year'].includes(e.target.name)) updateExpiryDays(e.target.form);
   if(e.target.id==='resetDate') document.querySelector('#resetList').innerHTML=resetList(e.target.value);
