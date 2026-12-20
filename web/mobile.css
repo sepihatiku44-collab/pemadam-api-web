@@ -30,7 +30,8 @@
     font-size: 13px;
   }
   .checklist-location { font-weight: 700; overflow-wrap: anywhere; }
-  .checklist-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 5px 0; font-size: 13px; }
+  .checklist-meta { display: grid; gap: 4px; margin: 6px 0; font-size: 14px; }
+  .checklist-action { font-size: 14px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
   .mobile-checklist button { margin-top: 5px; min-height: 40px; font-size: 14px; }
   header {
     padding: 12px 14px;
