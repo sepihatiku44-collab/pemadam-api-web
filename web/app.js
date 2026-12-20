@@ -205,7 +205,7 @@ function checkedToday(id) {
 }
 function inspectionSelect(date) {
   return '<label>Lokasi / aset<select name="extinguisher_id" required><option value="">Pilih lokasi</option>'+
-    data.extinguishers.filter(a=>a.status==='Aktif').sort((a,b)=>String(a.location).localeCompare(String(b.location),'ms',{numeric:true})).map(a=>'<option value="'+a.id+'" '+(date===today() && checkedToday(a.id)?'disabled':'')+'>'+
+    data.extinguishers.filter(a=>a.status==='Aktif').sort((a,b)=>String(a.serial_number).localeCompare(String(b.serial_number),'ms',{numeric:true}) || a.id-b.id).map(a=>'<option value="'+a.id+'" '+(date===today() && checkedToday(a.id)?'disabled':'')+'>'+
       esc(inspectionAssetName(a.id))+(date===today() && checkedToday(a.id)?' · Selesai':'')+'</option>').join('')+'</select></label>';
 }
 function inspectionAssetName(id) {
