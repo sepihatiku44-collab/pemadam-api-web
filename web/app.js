@@ -113,18 +113,20 @@ function render() {
     }
     view.innerHTML = '<h1>Aset</h1>' + [...groups].map(([group,items])=>card('<h2>'+esc(group)+'</h2>'+table(['Siri','Lokasi','Jenis','Luput','Status',''],items.map(a=>[esc(a.serial_number),esc(a.location),esc(a.type),esc(a.expiry_date || 'Belum diisi'),esc(a.status),isAdmin()?btn('editAsset',a.id,'Edit')+' '+btn('deleteAsset',a.id,'Padam','danger'):''])))).join('') + form;
   } else if (page === 'inspect') {
-    view.innerHTML = '<h1>Pemeriksaan</h1>' + card('<h2>Buat pemeriksaan</h2><p class="muted">Lokasi yang selesai dikunci untuk tarikh yang sama.</p><form id="inspection">' + inspectionSelect(today()) + field('Tarikh','inspection_date','date',today(),'required') +
+    view.innerHTML = '<h1>Pemeriksaan</h1>' + card('<div class="inspection-heading"><span class="inspection-kicker">BORANG SEMAKAN</span><h2>Buat pemeriksaan</h2><p class="muted">Lokasi yang selesai dikunci untuk tarikh yang sama.</p></div><form id="inspection">' +
+      '<section class="inspection-section"><h3><span>1</span> Maklumat lokasi</h3><div class="inspection-location">' + inspectionSelect(today()) + field('Tarikh','inspection_date','date',today(),'required') + '</div></section>' +
+      '<section class="inspection-section"><h3><span>2</span> Keadaan pemadam api</h3><div class="inspection-checks">' +
       choiceField('Tekanan','pressure_status',[['green','Normal'],['red_low','Rendah'],['red_high','Tinggi']]) +
       choiceField('Keadaan fizikal','physical_condition',[['ok','Baik'],['damaged','Rosak'],['rust_bottom','Karat bahagian bawah']]) +
       choiceField('Pin dan seal','pin_seal',[['ok','Baik'],['broken','Rosak']]) +
       choiceField('Hos dan nozel','hose_nozzle',[['ok','Baik'],['damaged','Rosak']]) +
-      choiceField('Label','label_status',[['clear','Jelas'],['unclear','Tidak jelas']]) +
-        '<label>Catatan<textarea name="remarks"></textarea></label>' +
+      choiceField('Label','label_status',[['clear','Jelas'],['unclear','Tidak jelas']]) + '</div></section>' +
+      '<section class="inspection-section"><h3><span>3</span> Foto dan catatan</h3><label>Catatan<textarea name="remarks" placeholder="Masukkan catatan jika perlu" rows="3"></textarea></label>' +
         '<fieldset class="photo-picker"><legend>Foto pemeriksaan</legend><p class="muted">JPEG, PNG atau WebP · maksimum 4 MB</p>'+
         '<label>Ambil foto dengan kamera<input type="file" name="camera" accept="image/*" capture="environment"></label>'+
         '<label>Pilih dari galeri<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>'+
-        '<div class="photo-preview" hidden><img alt="Pratonton foto"><button type="button" class="secondary" data-action="clearPhoto">Buang pilihan</button></div></fieldset>' +
-        submit('Simpan pemeriksaan') + '</form>') +
+        '<div class="photo-preview" hidden><img alt="Pratonton foto"><button type="button" class="secondary" data-action="clearPhoto">Buang pilihan</button></div></fieldset></section>' +
+        '<div class="inspection-submit">' + submit('Simpan pemeriksaan') + '</div></form>') +
       card('<h2>Status semua lokasi hari ini</h2><div id="daily-list">'+checklist(data.extinguishers.filter(a=>a.status==='Aktif'))+'</div>');
   } else if (page === 'history') {
     view.innerHTML = '<h1>Sejarah pemeriksaan</h1>' + card(inspectionTable(data.inspections.filter(i=>!i.reset_at))) +
